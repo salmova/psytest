@@ -69,7 +69,7 @@ const table = computed(() => scales.map(({ test, scale, key }) => {
         <template v-else>
           <ul class="legend"><li v-for="g in groups" :key="g.label"><i :style="{ background: g.color }" />{{ g.label }}, n = {{ g.rows.length }}</li></ul>
           <template v-for="t in battery.tests" :key="t.code"><h3 v-if="battery.tests.length > 1">{{ t.title }}</h3><Profile :test="t" :series="series(t)" /></template>
-          <p class="hint">50 – среднее по норме, 10 баллов – одно стандартное отклонение. {{ group === 'wave' ? 'Учтены только прошедшие оба замера.' : firstOnly ? 'Учтён только первый замер каждого респондента.' : '' }}</p>
+          <p class="hint">{{ group === 'wave' ? 'Учтены только прошедшие оба замера.' : firstOnly ? 'Учтён только первый замер каждого респондента.' : '' }}</p>
           <details><summary>Значения таблицей</summary>
             <div class="table"><table>
               <thead><tr><th scope="col">Шкала</th><th v-for="g in groups" :key="g.label" scope="col" class="num">{{ g.label }}</th></tr></thead>

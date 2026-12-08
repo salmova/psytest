@@ -147,6 +147,14 @@ p.url{margin:4px 0 0;font-size:19px}
 .profile figure{margin:0}
 .profile figcaption{font-weight:600;margin-bottom:4px}
 .profile svg{display:block;max-width:100%}
+.profile figure{max-width:620px}
+.profile .plot{position:relative}
+.profile ul{display:flex;flex-wrap:wrap;gap:2px 14px;margin:6px 0 0;padding:0;list-style:none;font-size:14px;color:var(--soft)}
+.profile ul b{color:var(--ink);font-weight:600}
+.norm{fill:var(--grid);opacity:.7}
+.line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.tooltip{position:absolute;top:0;z-index:1;display:grid;gap:2px;max-width:60%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 4px 14px rgb(10 14 35 / .15);font-size:14px;line-height:1.35;pointer-events:none}
+.tooltip i{display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%}
 .profile text{fill:var(--soft);font-size:14px;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 .profile .name{fill:var(--ink)}
 .unit{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;font-size:15px;color:var(--soft)}

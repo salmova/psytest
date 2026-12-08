@@ -1,0 +1,152 @@
+import { ammon } from './ammon.ts'
+import { batteryOf } from './battery.ts'
+import { demoTests } from './demoTests.ts'
+import { newCode } from './participant.ts'
+import { bounds, scoreAll } from './scoring.ts'
+import type { Answers, Config, ResponseRow, Submission, Survey, Test } from './types.ts'
+
+/** Единственная точка доступа к данным. В рабочей версии её заменит реализация на Supabase. */
+export interface Repo {
+  config(): Promise<Config>
+  list(): Promise<ResponseRow[]>
+  submit(survey: string, s: Submission): Promise<ResponseRow>
+  remove(id: string): Promise<void>
+  /** Вопросы и ключ меняются, только пока теста нет ни в одном опросе: иначе собранные ответы потеряют смысл. */
+  saveTest(t: Test): Promise<void>
+  removeTest(code: string): Promise<void>
+  addSurvey(title: string, tests: string[]): Promise<Survey>
+  setOpen(id: string, open: boolean): Promise<void>
+  setMain(id: string): Promise<void>
+  removeSurvey(id: string): Promise<void>
+  /** Возвращает демо-ответы, не трогая добавленные тесты и опросы. */
+  reset(): Promise<void>
+}
+
+interface State extends Config { rows: ResponseRow[] }
+
+export const KEY = 'psytest.state.2'
+
+// В адресе нет названия методики: испытуемый не должен узнать его заранее.
+const ammonSurvey: Survey = { id: 'k7m4qx', title: 'Тест Аммона', tests: [ammon.code], open: true }
+const demoSurvey: Survey = { id: 'p3w9tc', title: 'Два коротких теста подряд (пример)', tests: demoTests.map(t => t.code), open: true }
+export const seedConfig = (): Config => structuredClone({ tests: [ammon, ...demoTests], surveys: [ammonSurvey, demoSurvey], main: ammonSurvey.id })
+
+export function addRow(c: Config, survey: string, rows: ResponseRow[], s: Submission, id: string): ResponseRow {
+  const found = c.surveys.find(x => x.id === survey)
+  if (!found) throw new Error(`Нет опроса ${survey}`)
+  const waves = rows.filter(r => r.survey === survey && r.participant === s.participant).map(r => r.wave)
+  return { ...s, id, wave: Math.max(0, ...waves) + 1, survey, scores: scoreAll(batteryOf(c, found), s.answers) }
+}
+
+/** Искусственные ответы с постоянным зерном, чтобы демонстрация всегда выглядела одинаково. */
+export function seedRows(): ResponseRow[] {
+  let seed = 20261207
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd())
+  const rows: ResponseRow[] = []
+  const start = Date.UTC(2026, 9, 5, 7)
+
+  // Доля ответов «Верно» подобрана так, чтобы средние были близки к нормам шкал.
+  const ammonAnswers = (kinds: Record<string, number>): Answers => {
+    const out: Record<number, number> = {}
+    for (const s of ammon.scales) {
+      const p = s.norm!.m / s.items.length
+      const trait = 0.4 * kinds[s.kind]! + 0.35 * gauss()
+      for (const i of s.items) out[i.n] = trait + gauss() + 0.7 * Math.log(p / (1 - p)) > 0 ? 1 : 0
+    }
+    return { [ammon.code]: out }
+  }
+  const demoAnswers = (): Answers => Object.fromEntries(demoTests.map(t => {
+    const { min, max } = bounds(t)
+    return [t.code, Object.fromEntries(t.scales.flatMap(s => {
+      const trait = gauss()
+      return s.items.map(i => {
+        const x = Math.max(min, Math.min(max, Math.round((min + max) / 2 + (max - min) * 0.25 * (trait + gauss()))))
+        return [i.n, i.reverse ? min + max - x : x]
+      })
+    }))]
+  }))
+  const push = (survey: Survey, participant: string, age: number, fields: Record<string, number>, answers: Answers, seconds: number, at: number) => {
+    const activeSeconds = Math.round(seconds * (1 + rnd()))
+    rows.push(addRow(seedConfig(), survey.id, rows, {
+      participant, age, fields, answers, activeSeconds,
+      startedAt: new Date(at).toISOString(), finishedAt: new Date(at + (activeSeconds + Math.round(rnd() * 90)) * 1000).toISOString(),
+    }, `demo-${rows.length + 1}`))
+  }
+  for (let k = 0; k < 64; k++) {
+    const code = newCode(rnd)
+    const sex = rnd() < 0.42 ? 1 : 2
+    const age = Math.round(18 + rnd() ** 1.4 * 47)
+    const fields = { SEX: sex, EDU: rnd() < 0.2 ? 1 : rnd() < 0.4 ? 2 : 3, FAM: age < 25 ? 1 : 1 + Math.floor(rnd() * 3) }
+    const health = gauss()
+    const kinds = { Конструктивная: health, Деструктивная: gauss() - 0.4 * health, Дефицитарная: gauss() - 0.8 * health }
+    const at = start + k * 15 * 3600e3 + rnd() * 5 * 3600e3
+    push(ammonSurvey, code, age, fields, ammonAnswers(kinds), 1080, at)
+    if (k % 4 === 0) push(ammonSurvey, code, age, fields, ammonAnswers({ ...kinds, Конструктивная: health + 0.6, Дефицитарная: kinds.Дефицитарная - 0.6 }), 1080, at + 21 * 86400e3)
+    // Часть людей прошла и второй опрос с тем же кодом участника.
+    if (k % 2) push(demoSurvey, code, age, fields, demoAnswers(), 110, at + 2 * 86400e3)
+  }
+  return rows.sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
+}
+
+let memory: State | null = null
+
+function load(): State {
+  // Читаем заново каждый раз: тест и кабинет могут быть открыты в разных вкладках.
+  try {
+    const saved = localStorage.getItem(KEY)
+    if (saved) return (memory = JSON.parse(saved) as State)
+  } catch { /* хранилище недоступно: работаем в памяти */ }
+  return (memory ??= { ...seedConfig(), rows: seedRows() })
+}
+
+function save(change: Partial<State>) {
+  memory = { ...load(), ...change }
+  try { localStorage.setItem(KEY, JSON.stringify(memory)) } catch { /* см. выше */ }
+}
+
+const used = (code: string) => load().surveys.some(s => s.tests.includes(code))
+const mustBeFree = (code: string) => { if (used(code)) throw new Error(`Тест ${code} уже входит в опрос`) }
+
+export const repo: Repo = {
+  async config() {
+    const { tests, surveys, main } = load()
+    return JSON.parse(JSON.stringify({ tests, surveys, main })) as Config
+  },
+  async list() { return [...load().rows] },
+  async submit(survey, s) {
+    const row = addRow(load(), survey, load().rows, s, crypto.randomUUID())
+    save({ rows: [...load().rows, row] })
+    return row
+  },
+  async remove(id) { save({ rows: load().rows.filter(r => r.id !== id) }) },
+  async saveTest(t) {
+    mustBeFree(t.code)
+    const { tests } = load()
+    save({ tests: tests.some(x => x.code === t.code) ? tests.map(x => (x.code === t.code ? t : x)) : [...tests, t] })
+  },
+  async removeTest(code) {
+    mustBeFree(code)
+    save({ tests: load().tests.filter(t => t.code !== code) })
+  },
+  async addSurvey(title, tests) {
+    const s: Survey = { id: newCode().toLowerCase(), title, tests: [...tests], open: true }
+    save({ surveys: [...load().surveys, s] })
+    return s
+  },
+  async setOpen(id, open) { save({ surveys: load().surveys.map(s => (s.id === id ? { ...s, open } : s)) }) },
+  async setMain(id) { save({ main: id }) },
+  async removeSurvey(id) {
+    const { rows, main, surveys } = load()
+    if (main === id || rows.some(r => r.survey === id)) throw new Error('У опроса есть ответы или он открыт по общей ссылке')
+    save({ surveys: surveys.filter(s => s.id !== id) })
+  },
+  async reset() {
+    const now = load(), seed = seedConfig(), ids = seed.surveys.map(s => s.id)
+    save({
+      tests: [...now.tests, ...seed.tests.filter(t => !now.tests.some(x => x.code === t.code))],
+      surveys: [...now.surveys, ...seed.surveys.filter(s => !now.surveys.some(x => x.id === s.id))],
+      rows: [...now.rows.filter(r => !ids.includes(r.survey)), ...seedRows()],
+    })
+  },
+}

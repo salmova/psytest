@@ -1,0 +1,215 @@
+<script lang="ts">
+import { ref } from 'vue'
+
+// Вне компонента: после просмотра теста глазами испытуемого кабинет откроется на том же месте.
+const tab = ref<'data' | 'charts' | 'surveys' | 'tests'>('data')
+const surveyId = ref('')
+</script>
+
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, reactive } from 'vue'
+import { batteryOf, fields } from '../lib/battery'
+import { longTable, scaleName, toCsv, workbook } from '../lib/export'
+import { KEY, repo } from '../lib/repo'
+import { saveFile } from '../lib/saveFile'
+import type { Battery, Config, ResponseRow, Test } from '../lib/types'
+import Analytics from './Analytics.vue'
+import Profile from './Profile.vue'
+import Surveys from './Surveys.vue'
+import Tests from './Tests.vue'
+
+const PAGE = 20
+const rows = ref<ResponseRow[]>([])
+const config = ref<Config>()
+const tabs = [['data', 'Ответы'], ['charts', 'Графики'], ['surveys', 'Опросы и ссылки'], ['tests', 'Тесты']] as const
+const f = reactive({ q: '', wave: '', sex: '', edu: '', from: '', to: '' })
+const sort = reactive({ key: 'date', dir: -1 })
+const pageNo = ref(0)
+const message = ref('')
+const unit = ref<'raw' | 't'>('raw')
+const open = ref<ResponseRow>()
+const ask = ref(false)
+const dialog = ref<HTMLDialogElement>()
+
+async function reload() {
+  const c = await repo.config()
+  rows.value = await repo.list()
+  if (!c.surveys.some(s => s.id === surveyId.value)) surveyId.value = c.main
+  config.value = c
+}
+const other = (e: StorageEvent) => { if (e.key === KEY) reload() }
+onMounted(() => { reload(); addEventListener('storage', other) })
+onUnmounted(() => removeEventListener('storage', other))
+
+const battery = computed<Battery>(() => {
+  const s = config.value?.surveys.find(x => x.id === surveyId.value)
+  return s ? batteryOf(config.value!, s) : { version: '', fields, tests: [] }
+})
+async function changed(text: string) {
+  await reload()
+  message.value = text
+}
+function choose() {
+  clear()
+  Object.assign(sort, { key: 'date', dir: -1 })
+  pageNo.value = 0
+}
+function results(id: string) {
+  surveyId.value = id
+  tab.value = 'data'
+  message.value = ''
+  choose()
+}
+
+const option = (code: string, v?: number) => fields.find(x => x.code === code)?.options.find(o => o.value === v)?.label ?? ''
+const options = (code: string) => fields.find(x => x.code === code)!.options
+interface Col { key: string; title: string; hint?: string; num?: boolean; get: (r: ResponseRow) => string | number; show?: (r: ResponseRow) => string }
+const cols = computed<Col[]>(() => [
+  { key: 'wave', title: 'Замер', num: true, get: r => r.wave },
+  { key: 'date', title: 'Дата', get: r => r.finishedAt, show: r => new Date(r.finishedAt).toLocaleString('ru', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) },
+  { key: 'time', title: 'Время', num: true, get: r => r.activeSeconds, show: r => clock(r.activeSeconds) },
+  { key: 'sex', title: 'Пол', get: r => option('SEX', r.fields.SEX) },
+  { key: 'age', title: 'Возраст', num: true, get: r => r.age },
+  { key: 'edu', title: 'Образование', get: r => option('EDU', r.fields.EDU) },
+  ...battery.value.tests.flatMap(t => t.scales.map(s => ({ key: `${t.code}.${s.code}`, title: s.short, hint: `${t.title}: ${scaleName(s)}`, num: true, get: (r: ResponseRow) => r.scores[t.code]![unit.value][s.code] ?? -1e9, show: (r: ResponseRow) => ru(r.scores[t.code]![unit.value][s.code], unit.value === 't' ? 0 : 2) }))),
+])
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+const ru = (v: number | null | undefined, d = 2) => (v == null ? '–' : v.toLocaleString('ru', { maximumFractionDigits: d }))
+
+const own = computed(() => rows.value.filter(r => r.survey === battery.value.version))
+const filtered = computed(() => own.value.filter(r =>
+  (!f.q || r.participant.includes(f.q.trim().toUpperCase())) &&
+  (!f.wave || r.wave === +f.wave) && (!f.sex || r.fields.SEX === +f.sex) && (!f.edu || r.fields.EDU === +f.edu) &&
+  (!f.from || r.age >= +f.from) && (!f.to || r.age <= +f.to)))
+const waves = computed(() => [...new Set(own.value.map(r => r.wave))].sort())
+const collator = new Intl.Collator('ru')
+const sorted = computed(() => {
+  const get = sort.key === 'id' ? (r: ResponseRow) => r.participant : cols.value.find(c => c.key === sort.key)!.get
+  return [...filtered.value].sort((a, b) => {
+    const x = get(a), y = get(b)
+    return sort.dir * (typeof x === 'number' ? x - (y as number) : collator.compare(x, y as string))
+  })
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(sorted.value.length / PAGE)))
+const current = computed(() => Math.min(pageNo.value, pageCount.value - 1))
+const shown = computed(() => sorted.value.slice(current.value * PAGE, (current.value + 1) * PAGE))
+const people = computed(() => new Set(filtered.value.map(r => r.participant)).size)
+const active = computed(() => Object.values(f).some(Boolean))
+
+function by(key: string) {
+  sort.dir = sort.key === key ? -sort.dir : 1
+  sort.key = key
+  pageNo.value = 0
+}
+const aria = (key: string) => (sort.key === key ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined)
+const clear = () => Object.assign(f, { q: '', wave: '', sex: '', edu: '', from: '', to: '' })
+
+async function download(kind: 'xlsx' | 'csv') {
+  const list = [...filtered.value].sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
+  const data = kind === 'xlsx' ? workbook(battery.value, list) : toCsv(longTable(battery.value, list))
+  message.value = await saveFile(`results-${battery.value.version}.${kind}`, data)
+}
+async function details(r: ResponseRow) {
+  open.value = r
+  ask.value = false
+  await nextTick()
+  dialog.value?.showModal()
+}
+async function remove() {
+  await repo.remove(open.value!.id)
+  dialog.value?.close()
+  await reload()
+  message.value = 'Прохождение удалено.'
+}
+async function reset() {
+  await repo.reset()
+  await reload()
+  message.value = 'Исходные демо-ответы восстановлены, ваши тесты и опросы не изменились.'
+}
+const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => i.n === n)).map(s => s.short).join(', ')
+</script>
+
+<template>
+  <main class="admin">
+    <header>
+      <h1>Кабинет исследователя</h1>
+      <div v-if="tab === 'data' || tab === 'charts'" class="actions">
+        <button type="button" :disabled="!filtered.length" @click="download('xlsx')">Скачать Excel</button>
+        <button type="button" class="ghost" :disabled="!filtered.length" @click="download('csv')">CSV</button>
+      </div>
+    </header>
+    <div class="tabs" role="group" aria-label="Раздел">
+      <button v-for="[k, title] in tabs" :key="k" type="button" :aria-pressed="tab === k" @click="tab = k; message = ''">{{ title }}</button>
+    </div>
+    <p class="status" role="status">{{ message }}</p>
+
+    <template v-if="config">
+    <search v-if="tab === 'data' || tab === 'charts'" class="filters">
+      <label class="all">Опрос<select id="f-survey" v-model="surveyId" @change="choose"><option v-for="s in config.surveys" :key="s.id" :value="s.id">{{ s.title }}</option></select></label>
+      <label>Код участника<input id="f-q" v-model="f.q" autocomplete="off" spellcheck="false"></label>
+      <label>Замер<select id="f-wave" v-model="f.wave"><option value="">Все</option><option v-for="w in waves" :key="w" :value="String(w)">{{ w }}</option></select></label>
+      <label>Пол<select id="f-sex" v-model="f.sex"><option value="">Все</option><option v-for="o in options('SEX')" :key="o.value" :value="String(o.value)">{{ o.label }}</option></select></label>
+      <label>Образование<select id="f-edu" v-model="f.edu"><option value="">Все</option><option v-for="o in options('EDU')" :key="o.value" :value="String(o.value)">{{ o.label }}</option></select></label>
+      <label>Возраст от<input id="f-from" v-model="f.from" inputmode="numeric" autocomplete="off"></label>
+      <label>до<input id="f-to" v-model="f.to" inputmode="numeric" autocomplete="off"></label>
+      <p>Выбрано прохождений: <b>{{ filtered.length }}</b>, респондентов: <b>{{ people }}</b>. В файл попадут только они. <button v-if="active" type="button" class="link" @click="clear">Сбросить фильтры</button></p>
+    </search>
+
+    <template v-if="tab === 'data'">
+      <p class="unit"><label>Баллы по шкалам <select id="f-unit" v-model="unit"><option value="raw">Сырые</option><option value="t">Т-баллы</option></select></label><span v-if="battery.tests.some(t => t.code === 'ISTA')">Цифра в названии шкалы: 1 – конструктивная, 2 – деструктивная, 3 – дефицитарная.</span></p>
+      <div class="table" tabindex="0" role="region" aria-label="Таблица ответов">
+        <table>
+          <thead><tr>
+            <th scope="col" :aria-sort="aria('id')"><button type="button" aria-description="Сортировка" @click="by('id')">Код</button></th>
+            <th v-for="c in cols" :key="c.key" scope="col" :class="{ num: c.num }" :aria-sort="aria(c.key)"><button type="button" aria-description="Сортировка" :title="c.hint" @click="by(c.key)">{{ c.title }}</button></th>
+          </tr></thead>
+          <tbody>
+            <tr v-for="r in shown" :key="r.id">
+              <th scope="row"><button type="button" class="link" :aria-label="'Открыть ответы ' + r.participant + ', замер ' + r.wave" @click="details(r)">{{ r.participant }}</button></th>
+              <td v-for="c in cols" :key="c.key" :class="{ num: c.num }">{{ c.show ? c.show(r) : c.get(r) }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-if="!shown.length" class="empty">{{ own.length ? 'По этим фильтрам ничего не найдено.' : 'По этой ссылке пока никто не отвечал.' }}</p>
+      </div>
+      <div class="pager">
+        <button type="button" class="ghost" :disabled="current === 0" @click="pageNo = current - 1">Назад</button>
+        <span>Страница {{ current + 1 }} из {{ pageCount }}</span>
+        <button type="button" class="ghost" :disabled="current + 1 >= pageCount" @click="pageNo = current + 1">Вперёд</button>
+        <button type="button" class="link" @click="reset">Вернуть исходные демо-ответы</button>
+      </div>
+    </template>
+
+    <Analytics v-else-if="tab === 'charts'" :key="battery.version" :battery="battery" :rows="filtered" :wave-chosen="!!f.wave" />
+
+    <Surveys v-else-if="tab === 'surveys'" :config="config" :rows="rows" @changed="changed" @results="results" />
+    <Tests v-else :config="config" @changed="changed" />
+    </template>
+
+    <dialog ref="dialog" aria-labelledby="d-title" @close="open = undefined">
+      <template v-if="open">
+        <header><h2 id="d-title">{{ open.participant }}, замер {{ open.wave }}</h2><button type="button" class="ghost" @click="dialog?.close()">Закрыть</button></header>
+        <p>{{ option('SEX', open.fields.SEX) }} пол, возраст {{ open.age }}. {{ option('EDU', open.fields.EDU) }} образование. {{ option('FAM', open.fields.FAM) }}. Время заполнения {{ clock(open.activeSeconds) }}.</p>
+        <section v-for="t in battery.tests" :key="t.code">
+          <h3>{{ t.title }}</h3>
+          <Profile :test="t" :series="[{ label: open.participant, color: 'var(--s1)', t: open.scores[t.code]!.t }]" />
+          <table>
+            <thead><tr><th scope="col">Шкала</th><th scope="col" class="num">Балл</th><th scope="col" class="num">Т-балл</th></tr></thead>
+            <tbody>
+              <tr v-for="s in t.scales" :key="s.code"><th scope="row">{{ s.short }} {{ scaleName(s) }}</th><td class="num">{{ ru(open.scores[t.code]!.raw[s.code]) }}</td><td class="num">{{ ru(open.scores[t.code]!.t[s.code]) }}</td></tr>
+              <tr v-for="i in t.indices" :key="i.code"><th scope="row">{{ i.title }}</th><td class="num">{{ ru(open.scores[t.code]!.indices[i.code]) }}</td><td class="num">–</td></tr>
+            </tbody>
+          </table>
+          <details>
+            <summary>Ответы по пунктам для ручной сверки</summary>
+            <ol><li v-for="i in t.items" :key="i.n">{{ i.text }} <b>{{ t.options.find(o => o.value === open!.answers[t.code]![i.n])?.label }}</b> ({{ scalesOf(t, i.n) }})</li></ol>
+          </details>
+        </section>
+        <div class="danger">
+          <button v-if="!ask" type="button" class="ghost" @click="ask = true">Удалить прохождение</button>
+          <template v-else><span>Удалить без возможности восстановления?</span><button type="button" class="red" @click="remove">Удалить</button><button type="button" class="ghost" @click="ask = false">Отмена</button></template>
+        </div>
+      </template>
+    </dialog>
+  </main>
+</template>

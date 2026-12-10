@@ -1,0 +1,24 @@
+name: База не засыпает
+# Бесплатный проект Supabase засыпает после недели без запросов, и опрос перестаёт открываться.
+# Раз в три дня открываем опрос по общей ссылке: этого достаточно, данные не меняются.
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .env.production
+          sparse-checkout-cone-mode: false
+      - run: |
+          set -a; . ./.env.production; set +a
+          curl -sf --max-time 60 "$VITE_SUPABASE_URL/rest/v1/rpc/respondent_survey" \
+            -H "apikey: $VITE_SUPABASE_KEY" -H 'content-type: application/json' -d '{"p_id": null}' -o /dev/null

@@ -11,7 +11,7 @@ const source = ref('')
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
 import { scaleName } from '../lib/export'
-import { repo } from '../lib/repo'
+import { repo } from '../lib/store'
 import { blankForm, freeCode, toForm } from '../lib/testForm'
 import type { Config, Scale, Test } from '../lib/types'
 import TestEditor from './TestEditor.vue'

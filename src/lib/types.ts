@@ -43,7 +43,14 @@ export interface Field { code: string; title: string; options: Option[] }
 export interface Battery { version: string; fields: Field[]; tests: Test[] }
 
 /** Опрос = одна ссылка. Тесты идут подряд в порядке списка. */
-export interface Survey { id: string; title: string; tests: string[]; open: boolean }
+export interface Survey {
+  id: string; title: string; tests: string[]; open: boolean
+  /** Снимок анкеты и тестов из базы. Без него тесты берутся из библиотеки. */
+  battery?: Battery
+}
+
+/** Опрос глазами испытуемого: вопросы без ключа и норм. */
+export interface PublicSurvey { battery: Battery; open: boolean }
 
 /** main – опрос, который открывается по общей ссылке. */
 export interface Config { tests: Test[]; surveys: Survey[]; main: string }

@@ -7,10 +7,11 @@ const surveyId = ref('')
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive } from 'vue'
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, reactive } from 'vue'
 import { batteryOf, fields } from '../lib/battery'
 import { longTable, scaleName, toCsv, workbook } from '../lib/export'
-import { KEY, repo } from '../lib/repo'
+import { KEY } from '../lib/repo'
+import { auth, cloud, repo } from '../lib/store'
 import { saveFile } from '../lib/saveFile'
 import type { Battery, Config, ResponseRow, Test } from '../lib/types'
 import Analytics from './Analytics.vue'
@@ -31,14 +32,20 @@ const open = ref<ResponseRow>()
 const ask = ref(false)
 const dialog = ref<HTMLDialogElement>()
 
+const failure = (e: unknown) => { message.value = 'Не получилось: ' + (e instanceof Error ? e.message : String(e)) }
 async function reload() {
-  const c = await repo.config()
-  rows.value = await repo.list()
-  if (!c.surveys.some(s => s.id === surveyId.value)) surveyId.value = c.main
-  config.value = c
+  try {
+    const c = await repo.config()
+    rows.value = await repo.list()
+    if (!c.surveys.some(s => s.id === surveyId.value)) surveyId.value = c.main || c.surveys[0]?.id || ''
+    config.value = c
+  } catch (e) { failure(e) }
 }
+// Ошибки сохранения в разделах опросов и тестов (нет связи, истёк вход) показываем в строке состояния.
+onErrorCaptured(e => { failure(e); return false })
+// В демо тест и кабинет могут быть открыты в разных вкладках одного браузера.
 const other = (e: StorageEvent) => { if (e.key === KEY) reload() }
-onMounted(() => { reload(); addEventListener('storage', other) })
+onMounted(() => { reload(); if (!cloud) addEventListener('storage', other) })
 onUnmounted(() => removeEventListener('storage', other))
 
 const battery = computed<Battery>(() => {
@@ -116,7 +123,7 @@ async function details(r: ResponseRow) {
   dialog.value?.showModal()
 }
 async function remove() {
-  await repo.remove(open.value!.id)
+  try { await repo.remove(open.value!.id) } catch (e) { dialog.value?.close(); return failure(e) }
   dialog.value?.close()
   await reload()
   message.value = 'Прохождение удалено.'
@@ -133,9 +140,12 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
   <main class="admin">
     <header>
       <h1>Кабинет исследователя</h1>
-      <div v-if="tab === 'data' || tab === 'charts'" class="actions">
-        <button type="button" :disabled="!filtered.length" @click="download('xlsx')">Скачать Excel</button>
-        <button type="button" class="ghost" :disabled="!filtered.length" @click="download('csv')">CSV</button>
+      <div class="actions">
+        <template v-if="tab === 'data' || tab === 'charts'">
+          <button type="button" :disabled="!filtered.length" @click="download('xlsx')">Скачать Excel</button>
+          <button type="button" class="ghost" :disabled="!filtered.length" @click="download('csv')">CSV</button>
+        </template>
+        <button v-if="cloud" type="button" class="link" @click="auth.signOut()">Выйти</button>
       </div>
     </header>
     <div class="tabs" role="group" aria-label="Раздел">
@@ -176,7 +186,7 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
         <button type="button" class="ghost" :disabled="current === 0" @click="pageNo = current - 1">Назад</button>
         <span>Страница {{ current + 1 }} из {{ pageCount }}</span>
         <button type="button" class="ghost" :disabled="current + 1 >= pageCount" @click="pageNo = current + 1">Вперёд</button>
-        <button type="button" class="link" @click="reset">Вернуть исходные демо-ответы</button>
+        <button v-if="!cloud" type="button" class="link" @click="reset">Вернуть исходные демо-ответы</button>
       </div>
     </template>
 

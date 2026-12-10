@@ -15,4 +15,4 @@ export const fields: Field[] = [
 ]
 
 export const batteryOf = (c: Config, s: Survey): Battery =>
-  ({ version: s.id, fields, tests: s.tests.map(code => c.tests.find(t => t.code === code)!) })
+  s.battery ?? { version: s.id, fields, tests: s.tests.map(code => c.tests.find(t => t.code === code)!) }

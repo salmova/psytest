@@ -3,10 +3,12 @@ import { batteryOf } from './battery.ts'
 import { demoTests } from './demoTests.ts'
 import { newCode } from './participant.ts'
 import { bounds, scoreAll } from './scoring.ts'
-import type { Answers, Config, ResponseRow, Submission, Survey, Test } from './types.ts'
+import type { Answers, Config, PublicSurvey, ResponseRow, Submission, Survey, Test } from './types.ts'
 
-/** Единственная точка доступа к данным. В рабочей версии её заменит реализация на Supabase. */
+/** Единственная точка доступа к данным: здесь в браузере, в cloud.ts в Supabase. */
 export interface Repo {
+  /** Опрос для испытуемого по коду ссылки, без кода – по общей ссылке. */
+  survey(id?: string): Promise<PublicSurvey | null>
   config(): Promise<Config>
   list(): Promise<ResponseRow[]>
   submit(survey: string, s: Submission): Promise<ResponseRow>
@@ -109,6 +111,11 @@ const used = (code: string) => load().surveys.some(s => s.tests.includes(code))
 const mustBeFree = (code: string) => { if (used(code)) throw new Error(`Тест ${code} уже входит в опрос`) }
 
 export const repo: Repo = {
+  async survey(id) {
+    const c = load()
+    const s = c.surveys.find(x => x.id === (id?.toLowerCase() ?? c.main))
+    return s ? { battery: batteryOf(c, s), open: s.open } : null
+  },
   async config() {
     const { tests, surveys, main } = load()
     return JSON.parse(JSON.stringify({ tests, surveys, main })) as Config

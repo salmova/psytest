@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { linkTo } from '../lib/clipboard'
-import { repo } from '../lib/repo'
+import { repo } from '../lib/store'
 import type { Config, ResponseRow } from '../lib/types'
 import CopyText from './CopyText.vue'
 

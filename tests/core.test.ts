@@ -172,3 +172,18 @@ test('опросы: замеры считаются отдельно, тест �
   assert.equal((await repo.list()).filter(r => r.survey === s.id).length, 1)
   assert.ok((await repo.config()).tests.some(x => x.code === 'NEW'))
 })
+
+test('supabase/seed.sql совпадает с тестом Аммона в коде', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { readFileSync } = await import('node:fs')
+  const fresh = execFileSync(process.execPath, ['--no-warnings', 'scripts/seed.ts'], { encoding: 'utf8' })
+  assert.equal(fresh, readFileSync('supabase/seed.sql', 'utf8'), 'перегенерируйте: node scripts/seed.ts > supabase/seed.sql')
+})
+
+test('опрос для испытуемого в демо: по коду и по общей ссылке', async () => {
+  await repo.reset()
+  const main = await repo.survey()
+  assert.equal(main?.battery.version, 'k7m4qx')
+  assert.equal((await repo.survey('P3W9TC'))?.battery.tests.length, 2)
+  assert.equal(await repo.survey('zzzzzz'), null)
+})

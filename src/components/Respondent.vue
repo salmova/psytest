@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { isValidCode, newCode, normalizeCode } from '../lib/participant'
-import { repo } from '../lib/repo'
+import { cloud, repo } from '../lib/store'
 import { scoreAll } from '../lib/scoring'
 import { scaleName } from '../lib/export'
 import type { Answers, Battery, Scores } from '../lib/types'
@@ -111,7 +111,7 @@ async function next() {
   }
 }
 
-/** Чтобы на показе не отвечать на все вопросы вручную. В рабочей версии этой кнопки не будет. */
+/** Чтобы при проверке не отвечать на все вопросы вручную. В рабочей версии есть только в предпросмотре. */
 function fillRandom() {
   for (const t of battery.tests) for (const i of t.items)
     s.answers[t.code]![i.n] ??= t.options[Math.floor(Math.random() * t.options.length)]!.value
@@ -155,7 +155,7 @@ function restart() {
       <p class="code"><CopyText :text="done" label="Ваш код участника" /></p>
       <p>Это ваш код участника. Нажмите, чтобы скопировать, и сохраните его: он понадобится, если вас пригласят в другой опрос или пройти этот ещё раз, а также если вы захотите удалить свои ответы.</p>
       <p v-if="warnings.length">Если вам сейчас тяжело или появляются мысли причинить себе вред, не оставайтесь с этим наедине: поговорите с близким человеком, позвоните на местную линию психологической помощи, а при угрозе жизни – по номеру 112.</p>
-      <button type="button" class="ghost" @click="restart">Пройти ещё раз (только в прототипе)</button>
+      <button v-if="!cloud" type="button" class="ghost" @click="restart">Пройти ещё раз (только в прототипе)</button>
     </section>
 
     <form v-else novalidate @submit.prevent="next">
@@ -230,7 +230,7 @@ function restart() {
         <button v-if="s.step > 0" type="button" class="ghost" @click="go(s.step - 1)">Назад</button>
         <button type="submit" :disabled="sending">{{ s.step === 0 ? 'Перейти к анкете' : last ? 'Отправить ответы' : 'Далее' }}</button>
       </div>
-      <p v-if="page && !last" class="skip"><button type="button" class="link" @click="fillRandom">Заполнить остальное случайно и перейти в конец (только в прототипе)</button></p>
+      <p v-if="page && !last && (preview || !cloud)" class="skip"><button type="button" class="link" @click="fillRandom">Заполнить остальное случайно и перейти в конец (только для проверки)</button></p>
     </form>
   </main>
 </template>

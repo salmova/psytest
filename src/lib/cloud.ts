@@ -1,0 +1,119 @@
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
+import { fields } from './battery.ts'
+import { newCode } from './participant.ts'
+import type { Repo } from './repo.ts'
+import { scoreAll } from './scoring.ts'
+import type { Answers, Battery, Config, Field, ResponseRow, Survey, Test } from './types.ts'
+
+/** Рабочая версия: данные в Supabase. Права проверяет база (supabase/migrations), здесь – только удобство. */
+let client: SupabaseClient | undefined
+const db = () => (client ??= createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_KEY))
+
+/** Ошибка базы с понятным текстом для кабинета. */
+function check<T>(r: { data: T | null; error: { message: string; code?: string } | null }): T {
+  if (r.error) throw new Error(r.error.code === '42501' ? 'Нет доступа. Войдите заново.' : r.error.message)
+  return r.data as T
+}
+
+interface SurveyRow { id: string; title: string; definition: { fields: Field[]; tests: Test[] }; is_open: boolean; is_main: boolean }
+interface ResponseDb {
+  id: string; participant: string; wave: number; survey: string; age: number; fields: Record<string, number>
+  answers: Answers; started_at: string; finished_at: string; active_seconds: number
+}
+
+const toSurvey = (r: SurveyRow): Survey => ({
+  id: r.id, title: r.title, open: r.is_open, tests: r.definition.tests.map(t => t.code),
+  battery: { version: r.id, fields: r.definition.fields, tests: r.definition.tests },
+})
+
+async function surveys(): Promise<SurveyRow[]> {
+  return check(await db().from('surveys').select('id, title, definition, is_open, is_main').order('created_at')) as SurveyRow[]
+}
+
+async function mustBeFree(code: string) {
+  if ((await surveys()).some(s => s.definition.tests.some(t => t.code === code))) throw new Error(`Тест ${code} уже входит в опрос`)
+}
+
+// PostgREST отдаёт не больше 1000 строк за запрос.
+const PAGE = 1000
+
+export const cloudRepo: Repo = {
+  async survey(id) {
+    const s = check(await db().rpc('respondent_survey', { p_id: id ?? null })) as
+      { id: string; open: boolean; fields: Field[]; tests: Test[] } | null
+    return s && { open: s.open, battery: { version: s.id, fields: s.fields, tests: s.tests } }
+  },
+  async config(): Promise<Config> {
+    const rows = await surveys()
+    const tests = check(await db().from('tests').select('definition').order('code')) as { definition: Test }[]
+    return { tests: tests.map(t => t.definition), surveys: rows.map(toSurvey), main: rows.find(r => r.is_main)?.id ?? '' }
+  },
+  async list() {
+    const batteries = new Map<string, Battery>((await surveys()).map(r => [r.id, toSurvey(r).battery!]))
+    const out: ResponseRow[] = []
+    for (let from = 0; ; from += PAGE) {
+      const page = check(await db().from('responses')
+        .select('id, participant, wave, survey, age, fields, answers, started_at, finished_at, active_seconds')
+        .order('finished_at').order('id').range(from, from + PAGE - 1)) as ResponseDb[]
+      for (const r of page) out.push({
+        id: r.id, participant: r.participant, wave: r.wave, survey: r.survey, age: r.age, fields: r.fields, answers: r.answers,
+        startedAt: r.started_at, finishedAt: r.finished_at, activeSeconds: r.active_seconds,
+        scores: scoreAll(batteries.get(r.survey)!, r.answers),
+      })
+      if (page.length < PAGE) return out
+    }
+  },
+  async submit(survey, s) {
+    const wave = check(await db().rpc('submit_response', {
+      p_survey: survey, p_participant: s.participant, p_age: s.age, p_fields: s.fields, p_answers: s.answers,
+      p_started: s.startedAt, p_seconds: s.activeSeconds,
+    })) as number
+    // Испытуемый не может читать ответы, поэтому строку собираем сами. Баллы ему не показываются.
+    return { ...s, id: '', wave, survey, scores: {} }
+  },
+  async remove(id) { check(await db().from('responses').delete().eq('id', id)) },
+  async saveTest(t) {
+    await mustBeFree(t.code)
+    check(await db().from('tests').upsert({ code: t.code, definition: t }))
+  },
+  async removeTest(code) {
+    await mustBeFree(code)
+    check(await db().from('tests').delete().eq('code', code))
+  },
+  async addSurvey(title, codes) {
+    const library = (await this.config()).tests
+    const definition = { fields, tests: codes.map(c => library.find(t => t.code === c)!) }
+    // Код ссылки случайный: при редком совпадении с существующим пробуем другой.
+    for (let attempt = 0; ; attempt++) {
+      const id = newCode().toLowerCase()
+      const r = await db().from('surveys').insert({ id, title, definition })
+      if (!r.error) return toSurvey({ id, title, definition, is_open: true, is_main: false })
+      if (r.error.code !== '23505' || attempt > 3) check(r)
+    }
+  },
+  async setOpen(id, open) { check(await db().from('surveys').update({ is_open: open }).eq('id', id)) },
+  async setMain(id) { check(await db().rpc('set_main_survey', { p_id: id })) },
+  async removeSurvey(id) {
+    const s = (await surveys()).find(x => x.id === id)
+    const { count } = await db().from('responses').select('id', { count: 'exact', head: true }).eq('survey', id)
+    if (!s || s.is_main || count) throw new Error('У опроса есть ответы или он открыт по общей ссылке')
+    check(await db().from('surveys').delete().eq('id', id))
+  },
+  async reset() { throw new Error('В рабочей версии демо-ответов нет') },
+}
+
+/** Вход исследователя. */
+export const auth = {
+  async session(): Promise<Session | null> {
+    const r = await db().auth.getSession()
+    if (r.error) throw r.error
+    return r.data.session
+  },
+  async signIn(email: string, password: string) {
+    const r = await db().auth.signInWithPassword({ email, password })
+    if (r.error) throw new Error(r.error.code === 'invalid_credentials' ? 'Неверная почта или пароль.' : r.error.message)
+  },
+  async signOut() { await db().auth.signOut({ scope: 'local' }) },
+  async isResearcher() { return check(await db().rpc('is_researcher')) as boolean },
+  onChange(f: (s: Session | null) => void) { return db().auth.onAuthStateChange((_, s) => f(s)).data.subscription },
+}

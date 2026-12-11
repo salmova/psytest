@@ -1,8 +1,8 @@
-/* Шалфей и мёд: светлый шалфейный фон, белые карточки, зелёные кнопки, медовая отметка выбранного. */
+/* Белый лист, синий цвет действий, оранжевая отметка выбранного. */
 /* Обычные переменные вместо light-dark(): опрос должен работать и на старых телефонах. */
-:root{color-scheme:light;--page:#e7f1ec;--bg:#fff;--ink:#14261f;--soft:#4d5c56;--line:#d3ddd8;--field:#f0f6f2;--main:#0f6e56;--onmain:#fff;--pick:#fbecc4;--pickline:#b98316;--honey:#d9a13a;--red:#b3261e;--s1:#167a5f;--s2:#c48514;--s3:#8a4fbf;--band:#0b4b3b;--grid:#e4ebe7;--backdrop:linear-gradient(155deg,#ebf5f0 0%,#cfe5da 100%);--card:#fff;--shadow:0 12px 40px rgb(20 38 31/.12);--lift:0 2px 12px rgb(20 38 31/.06);--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234d5c56' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#101714;--bg:#1b2320;--ink:#eef3f0;--soft:#a6b3ad;--line:#34413b;--field:#222c28;--main:#6fcfae;--onmain:#0b2a20;--pick:#4a3a0e;--pickline:#e6b450;--honey:#e0a73a;--red:#ff9a92;--s1:#4fbf98;--s2:#e0a73a;--s3:#b58ae6;--band:#0b2a20;--grid:#2a3430;--backdrop:linear-gradient(155deg,#16211c 0%,#0c120f 100%);--card:#1b2320;--shadow:0 12px 40px rgb(0 0 0/.5);--lift:none;--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a6b3ad' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}}
-:root[data-theme=dark]{color-scheme:dark;--page:#101714;--bg:#1b2320;--ink:#eef3f0;--soft:#a6b3ad;--line:#34413b;--field:#222c28;--main:#6fcfae;--onmain:#0b2a20;--pick:#4a3a0e;--pickline:#e6b450;--honey:#e0a73a;--red:#ff9a92;--s1:#4fbf98;--s2:#e0a73a;--s3:#b58ae6;--band:#0b2a20;--grid:#2a3430;--backdrop:linear-gradient(155deg,#16211c 0%,#0c120f 100%);--card:#1b2320;--shadow:0 12px 40px rgb(0 0 0/.5);--lift:none;--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a6b3ad' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
+:root{color-scheme:light;--page:#eef2fa;--bg:#fff;--ink:#16192b;--soft:#5a5f75;--line:#d5d8e3;--field:#f3f5fa;--main:#1f45c4;--onmain:#fff;--pick:#ffe2b3;--pickline:#e07000;--honey:#ff8c1a;--off:#eceef2;--offline:#c9ccd4;--offink:#80848f;--red:#b3261e;--s1:#257de0;--s2:#f47230;--s3:#00b894;--band:#1f45c4;--grid:#e7e7e7;--backdrop:linear-gradient(155deg,#f4f6fc 0%,#dde5f7 100%);--card:#fff;--shadow:0 12px 40px rgb(22 25 43/.12);--lift:0 2px 12px rgb(22 25 43/.06);--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235a5f75' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#121318;--bg:#1b1c22;--ink:#efefef;--soft:#a9acb8;--line:#3d3f48;--field:#24252b;--main:#8fa8ff;--onmain:#10183a;--pick:#5a3a0a;--pickline:#ffa040;--honey:#ffa040;--off:#2a2b31;--offline:#3d3f48;--offink:#80838e;--red:#ff9a92;--s1:#338ced;--s2:#e76624;--s3:#00a888;--band:#1b2a66;--grid:#303030;--backdrop:linear-gradient(155deg,#181a21 0%,#0e0f13 100%);--card:#1b1c22;--shadow:0 12px 40px rgb(0 0 0/.5);--lift:none;--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a9acb8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}}
+:root[data-theme=dark]{color-scheme:dark;--page:#121318;--bg:#1b1c22;--ink:#efefef;--soft:#a9acb8;--line:#3d3f48;--field:#24252b;--main:#8fa8ff;--onmain:#10183a;--pick:#5a3a0a;--pickline:#ffa040;--honey:#ffa040;--off:#2a2b31;--offline:#3d3f48;--offink:#80838e;--red:#ff9a92;--s1:#338ced;--s2:#e76624;--s3:#00a888;--band:#1b2a66;--grid:#303030;--backdrop:linear-gradient(155deg,#181a21 0%,#0e0f13 100%);--card:#1b1c22;--shadow:0 12px 40px rgb(0 0 0/.5);--lift:none;--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a9acb8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;min-width:0}
 /* Без якорения прокрутки: оно мешает плавному сворачиванию карточек и строк. */
 html{overflow-anchor:none}
@@ -20,14 +20,16 @@ a{color:var(--main)}
 a.button{color:var(--onmain)}
 textarea{resize:vertical;line-height:1.5}
 button:hover,.button:hover{filter:brightness(1.1)}
-button:disabled{opacity:.45;cursor:default}
-button[aria-disabled=true]{opacity:.45;cursor:not-allowed;filter:none}
 .why span{padding:2px 6px;margin:0 -6px;border-radius:4px;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color .2s,color .2s}
 article:has(button[aria-disabled=true]:is(:hover,:focus)) .why span{background:var(--pick);color:var(--ink)}
 @media(prefers-reduced-motion:reduce){.why span{transition:none}}
 button.ghost{background:none;color:var(--main)}
 button.red{background:var(--red);border-color:var(--red);color:var(--bg)}
 button.link{min-height:0;padding:2px 0;border:0;background:none;color:var(--main);text-decoration:underline;text-underline-offset:3px}
+/* Неактивные кнопки серые, у ссылок сереет только текст. */
+button:is(:disabled,[aria-disabled=true]){border-color:var(--offline);background:var(--off);color:var(--offink);filter:none;cursor:default}
+button.link:is(:disabled,[aria-disabled=true]){background:none;color:var(--offink)}
+button[aria-disabled=true]{cursor:not-allowed}
 input:not([type=radio],[type=checkbox]),select,textarea{min-height:44px;width:100%;padding:8px 12px;border:1px solid var(--soft);border-radius:8px;background:var(--bg)}
 /* Своя стрелка у списков: системная выглядит по-разному в каждом браузере. */
 select{appearance:none;padding-right:40px;background:var(--bg) var(--chevron) no-repeat right 12px center/16px;cursor:pointer;text-overflow:ellipsis}
@@ -47,7 +49,7 @@ legend{padding:0;font-weight:600}
 .demo a[aria-current]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:7px;text-decoration-color:var(--honey);font-weight:600}
 .demo a:focus-visible{outline-color:#fff}
 
-/* Страницы испытуемого и кабинета – белые карточки на шалфейном фоне. */
+/* Страницы испытуемого и кабинета – белые карточки на светло-голубом фоне. */
 .resp{margin:clamp(12px,3vw,32px) auto;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--lift);max-width:780px;padding:clamp(24px,5vw,56px) clamp(16px,4vw,48px) 48px}
 .progress{display:flex;align-items:center;gap:14px;margin-bottom:28px;font-size:15px;color:var(--soft);white-space:nowrap}
 progress{flex:1;height:8px;appearance:none;border:0;border-radius:4px;background:var(--line);overflow:hidden}
@@ -174,7 +176,7 @@ p.url{margin:4px 0 0;font-size:19px}
 .profile ul b{color:var(--ink);font-weight:600}
 .norm{fill:var(--grid);opacity:.7}
 .line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.tooltip{position:absolute;top:0;z-index:1;display:grid;gap:2px;max-width:60%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 4px 14px rgb(8 28 20 / .15);font-size:14px;line-height:1.35;pointer-events:none}
+.tooltip{position:absolute;top:0;z-index:1;display:grid;gap:2px;max-width:60%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 4px 14px rgb(22 25 43 / .15);font-size:14px;line-height:1.35;pointer-events:none}
 .tooltip i{display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%}
 .profile text{fill:var(--soft);font-size:14px;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 .profile .name{fill:var(--ink)}
@@ -196,7 +198,7 @@ details{margin-top:12px}
 summary{min-height:32px;color:var(--main);cursor:pointer;font-size:15px}
 
 dialog{width:min(960px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);overflow:auto}
-dialog::backdrop{background:rgb(8 28 20 / .55)}
+dialog::backdrop{background:rgb(22 25 43 / .55)}
 dialog ol{padding-left:28px;font-size:15px}
 dialog li{margin-bottom:6px}
 .danger{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:24px}

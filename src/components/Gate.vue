@@ -45,14 +45,15 @@ async function signIn() {
 
 <template>
   <Admin v-if="state === 'ok'" />
-  <main v-else-if="state !== 'wait'" class="resp">
-    <template v-if="state === 'denied'">
+  <main v-else-if="state !== 'wait'" class="gate">
+    <div v-if="state === 'denied'" class="card">
       <h1>Нет доступа к кабинету</h1>
-      <p>Эта учётная запись не добавлена в исследователи. Попросите администратора добавить её.</p>
-      <button type="button" class="ghost" @click="auth.signOut()">Войти под другой почтой</button>
-    </template>
-    <form v-else novalidate @submit.prevent="signIn">
-      <h1>Кабинет исследователя</h1>
+      <p class="lead">Эта учётная запись не добавлена в исследователи. Попросите администратора добавить её.</p>
+      <div class="actions"><button type="button" class="ghost" @click="auth.signOut()">Войти под другой почтой</button></div>
+    </div>
+    <form v-else class="card" novalidate @submit.prevent="signIn">
+      <h1>Вход для исследователя</h1>
+      <p class="lead">Здесь ответы участников, графики, опросы и тесты.</p>
       <div class="field">
         <label for="login-email">Почта</label>
         <input id="login-email" v-model="form.email" type="email" autocomplete="username" required>

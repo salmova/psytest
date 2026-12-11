@@ -15,7 +15,7 @@ function check<T>(r: { data: T | null; error: { message: string; code?: string }
   return r.data as T
 }
 
-interface SurveyRow { id: string; title: string; definition: { fields: Field[]; tests: Test[] }; is_open: boolean; is_main: boolean }
+interface SurveyRow { id: string; title: string; definition: { fields: Field[]; tests: Test[] }; is_open: boolean }
 interface ResponseDb {
   id: string; participant: string; wave: number; survey: string; age: number; fields: Record<string, number>
   answers: Answers; started_at: string; finished_at: string; active_seconds: number
@@ -27,7 +27,7 @@ const toSurvey = (r: SurveyRow): Survey => ({
 })
 
 async function surveys(): Promise<SurveyRow[]> {
-  return check(await db().from('surveys').select('id, title, definition, is_open, is_main').order('created_at')) as SurveyRow[]
+  return check(await db().from('surveys').select('id, title, definition, is_open').order('created_at')) as SurveyRow[]
 }
 
 async function mustBeFree(code: string) {
@@ -39,14 +39,14 @@ const PAGE = 1000
 
 export const cloudRepo: Repo = {
   async survey(id) {
-    const s = check(await db().rpc('respondent_survey', { p_id: id ?? null })) as
+    const s = check(await db().rpc('respondent_survey', { p_id: id })) as
       { id: string; open: boolean; fields: Field[]; tests: Test[] } | null
     return s && { open: s.open, battery: { version: s.id, fields: s.fields, tests: s.tests } }
   },
   async config(): Promise<Config> {
     const rows = await surveys()
     const tests = check(await db().from('tests').select('definition').order('code')) as { definition: Test }[]
-    return { tests: tests.map(t => t.definition), surveys: rows.map(toSurvey), main: rows.find(r => r.is_main)?.id ?? '' }
+    return { tests: tests.map(t => t.definition), surveys: rows.map(toSurvey) }
   },
   async list() {
     const batteries = new Map<string, Battery>((await surveys()).map(r => [r.id, toSurvey(r).battery!]))
@@ -71,13 +71,21 @@ export const cloudRepo: Repo = {
     // Испытуемый не может читать ответы, поэтому строку собираем сами. Баллы ему не показываются.
     return { ...s, id: '', wave, survey, scores: {} }
   },
-  async remove(id) { check(await db().from('responses').delete().eq('id', id)) },
+  async remove(ids) {
+    let n = 0
+    // Номера уходят в адрес запроса, поэтому длинный список делим на части.
+    for (let i = 0; i < ids.length; i += 100) {
+      const r = await db().from('responses').delete({ count: 'exact' }).in('id', ids.slice(i, i + 100))
+      check(r)
+      n += r.count ?? 0
+    }
+    return n
+  },
   async saveTest(t) {
     await mustBeFree(t.code)
     check(await db().from('tests').upsert({ code: t.code, definition: t }))
   },
   async removeTest(code) {
-    await mustBeFree(code)
     check(await db().from('tests').delete().eq('code', code))
   },
   async addSurvey(title, codes) {
@@ -87,16 +95,15 @@ export const cloudRepo: Repo = {
     for (let attempt = 0; ; attempt++) {
       const id = newCode().toLowerCase()
       const r = await db().from('surveys').insert({ id, title, definition })
-      if (!r.error) return toSurvey({ id, title, definition, is_open: true, is_main: false })
+      if (!r.error) return toSurvey({ id, title, definition, is_open: true })
       if (r.error.code !== '23505' || attempt > 3) check(r)
     }
   },
   async setOpen(id, open) { check(await db().from('surveys').update({ is_open: open }).eq('id', id)) },
-  async setMain(id) { check(await db().rpc('set_main_survey', { p_id: id })) },
   async removeSurvey(id) {
     const s = (await surveys()).find(x => x.id === id)
     const { count } = await db().from('responses').select('id', { count: 'exact', head: true }).eq('survey', id)
-    if (!s || s.is_main || count) throw new Error('У опроса есть ответы или он открыт по общей ссылке')
+    if (!s || count) throw new Error('У опроса есть ответы')
     check(await db().from('surveys').delete().eq('id', id))
   },
   async reset() { throw new Error('В рабочей версии демо-ответов нет') },

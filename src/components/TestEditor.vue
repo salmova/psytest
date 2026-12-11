@@ -3,12 +3,11 @@ import { computed, nextTick, ref } from 'vue'
 import { blankScale, fromForm, presets, type TestForm } from '../lib/testForm'
 import type { Test } from '../lib/types'
 
-const props = defineProps<{ taken: string[]; isNew: boolean }>()
+const props = defineProps<{ taken: string[] }>()
 const form = defineModel<TestForm>({ required: true })
 const emit = defineEmits<{ save: [test: Test]; cancel: [] }>()
 
 const tried = ref(false)
-const ask = ref(false)
 const root = ref<HTMLElement>()
 const parsed = computed(() => fromForm(form.value, props.taken))
 const err = (k: string) => (tried.value ? parsed.value.errors[k] : undefined)
@@ -27,13 +26,11 @@ function preset(e: Event) {
 </script>
 
 <template>
-  <form ref="root" class="editor" novalidate aria-labelledby="ed-title" @submit.prevent="submit">
-    <h2 id="ed-title">{{ isNew ? 'Новый тест' : 'Изменить тест' }}</h2>
-
+  <form ref="root" class="editor" novalidate @submit.prevent="submit">
     <div class="cols">
       <div class="field" :data-bad="err('title') ? '' : undefined">
         <label for="ed-name">Название для исследователя</label>
-        <input id="ed-name" v-model="form.title" autocomplete="off" required :aria-invalid="!!err('title')" aria-describedby="e-ed-name">
+        <input id="ed-name" v-model="form.title" autocomplete="off" autofocus required :aria-invalid="!!err('title')" aria-describedby="e-ed-name">
         <p id="e-ed-name" class="err" role="alert">{{ err('title') }}</p>
       </div>
       <div class="field" :data-bad="err('publicTitle') ? '' : undefined">
@@ -101,8 +98,7 @@ function preset(e: Event) {
     <p v-if="parsed.test.items.length && parsed.unused.length" class="note">Не входят ни в одну шкалу и не влияют на баллы: {{ list(parsed.unused) }}.</p>
     <div class="actions">
       <button type="submit">Сохранить тест</button>
-      <button v-if="!ask" type="button" class="ghost" @click="ask = true">Отмена</button>
-      <template v-else><span>Введённое не сохранится.</span><button type="button" class="red" @click="emit('cancel')">Закрыть без сохранения</button><button type="button" class="ghost" @click="ask = false">Продолжить</button></template>
+      <button type="button" class="ghost" @click="emit('cancel')">Отмена</button>
     </div>
   </form>
 </template>

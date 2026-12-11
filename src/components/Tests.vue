@@ -6,29 +6,39 @@ import type { TestForm } from '../lib/testForm'
 const form = ref<TestForm>()
 /** Код изменяемого теста, пусто для нового */
 const source = ref('')
+/** Форма в момент открытия: если она не изменилась, окно закрывается без вопроса. */
+const initial = ref('')
+/** Только что сохранённый тест: к нему прокручиваем список, когда он появится. */
+const fresh = ref('')
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { scaleName } from '../lib/export'
+import { confirm } from '../lib/confirm'
+import { calm, grow, shrink } from '../lib/motion'
 import { repo } from '../lib/store'
 import { blankForm, freeCode, toForm } from '../lib/testForm'
 import type { Config, Scale, Test } from '../lib/types'
+import Sheet from './Sheet.vue'
 import TestEditor from './TestEditor.vue'
 
 const props = defineProps<{ config: Config }>()
 const emit = defineEmits<{ changed: [message: string] }>()
 
-const codes = computed(() => props.config.tests.map(t => t.code))
-const used = (t: Test) => props.config.surveys.some(s => s.tests.includes(t.code))
-const ask = ref('')
+// Код удалённого теста остаётся занят, пока тест с ним есть в опросе.
+const codes = computed(() => [...new Set([...props.config.tests, ...props.config.surveys.flatMap(s => s.battery?.tests ?? [])].map(t => t.code))])
+const surveysWith = (t: Test) => props.config.surveys.filter(s => s.tests.includes(t.code))
+const used = (t: Test) => surveysWith(t).length > 0
 
-async function edit(f: TestForm, code = '') {
+function edit(f: TestForm, code = '') {
   form.value = f
   source.value = code
-  await nextTick()
-  scrollTo(0, 0)
-  document.getElementById('ed-name')?.focus({ preventScroll: true })
+  initial.value = JSON.stringify(f)
+}
+async function close() {
+  const dirty = JSON.stringify(form.value) !== initial.value
+  if (!dirty || await confirm({ title: 'Закрыть без сохранения?', text: 'Введённое в форму не сохранится.', ok: 'Закрыть без сохранения', cancel: 'Продолжить' })) form.value = undefined
 }
 const copy = (t: Test) => edit({ ...toForm(t), code: freeCode(codes.value), title: t.title + ', копия' })
 
@@ -37,12 +47,28 @@ async function save(t: Test) {
   if (source.value && source.value !== t.code) await repo.removeTest(source.value)
   await repo.saveTest(t)
   form.value = undefined
-  scrollTo(0, 0)
+  fresh.value = t.code
   emit('changed', `Тест «${t.title}» сохранён. Проверьте его в предпросмотре, затем создайте ссылку в разделе «Опросы и ссылки».`)
 }
+// Кабинет перечитывает список после сохранения: тогда новый тест раскрывается, и мы плавно прокручиваем к нему.
+watch(() => props.config, async () => {
+  if (!fresh.value) return
+  const code = fresh.value
+  fresh.value = ''
+  await nextTick()
+  document.getElementById('test-' + code)?.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' })
+})
 async function remove(t: Test) {
+  const list = surveysWith(t).map(s => `«${s.title}»`).join(', ')
+  const ok = await confirm({
+    title: `Удалить тест «${t.title}»?`,
+    text: used(t)
+      ? `Тест входит в ${surveysWith(t).length > 1 ? 'опросы' : 'опрос'} ${list}. Там он останется вместе с собранными ответами: у опроса своя копия теста. Из списка тестов он пропадёт, и добавить его в новый опрос будет нельзя.`
+      : 'Тест ещё не входит ни в один опрос. Восстановить его не получится.',
+    ok: 'Удалить тест',
+  })
+  if (!ok) return
   await repo.removeTest(t.code)
-  ask.value = ''
   emit('changed', `Тест «${t.title}» удалён.`)
 }
 
@@ -52,20 +78,20 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
 </script>
 
 <template>
-  <TestEditor v-if="form" v-model="form" :taken="codes.filter(c => c !== source)" :is-new="!source" @save="save" @cancel="form = undefined" />
-  <section v-else class="keys">
-    <button type="button" @click="edit(blankForm(codes))">Добавить тест</button>
-    <article v-for="t in config.tests" :key="t.code">
+  <section class="keys">
+    <div class="head">
+      <p>Вопросы, ключ и нормы каждого теста. Чтобы дать тест испытуемым, добавьте его в опрос в разделе «Опросы и ссылки».</p>
+      <button type="button" @click="edit(blankForm(codes))">Добавить тест</button>
+    </div>
+    <TransitionGroup :css="false" @enter="grow" @leave="shrink">
+    <article v-for="t in config.tests" :id="'test-' + t.code" :key="t.code">
       <h2>{{ t.title }}</h2>
       <p>Вопросов: {{ t.items.length }}, шкал: {{ t.scales.length }}. Ответы: {{ t.options.map(o => `${o.value} = ${o.label}`).join('; ') }}.</p>
       <div class="actions">
         <a class="button" :href="'#preview/' + t.code" :aria-label="'Предпросмотр: ' + t.title">Предпросмотр</a>
         <button v-if="!used(t)" type="button" class="ghost" :aria-label="'Изменить: ' + t.title" @click="edit(toForm(t), t.code)">Изменить</button>
         <button type="button" class="ghost" :aria-label="'Создать копию: ' + t.title" @click="copy(t)">Создать копию</button>
-        <template v-if="!used(t)">
-          <button v-if="ask !== t.code" type="button" class="ghost" :aria-label="'Удалить: ' + t.title" @click="ask = t.code">Удалить</button>
-          <template v-else><span>Удалить тест?</span><button type="button" class="red" @click="remove(t)">Удалить</button><button type="button" class="ghost" @click="ask = ''">Отмена</button></template>
-        </template>
+        <button type="button" class="ghost" :aria-label="'Удалить: ' + t.title" @click="remove(t)">Удалить</button>
       </div>
       <p v-if="used(t)" class="hint">Тест уже входит в опрос, поэтому его вопросы и ключ не меняются. Для новой версии сделайте копию.</p>
       <details>
@@ -83,5 +109,11 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
       </details>
       <details><summary>Тексты всех вопросов</summary><ol><li v-for="i in t.items" :key="i.n">{{ i.text }} <b>{{ scalesOf(t, i.n) }}</b></li></ol></details>
     </article>
+    </TransitionGroup>
+
+    <!-- Черновик хранится вне компонента, поэтому окно откроется снова, если вернуться на вкладку, не закрыв его. -->
+    <Sheet :open="!!form" :title="source ? 'Изменить тест' : 'Новый тест'" wide @dismiss="close">
+      <TestEditor v-if="form" v-model="form" :taken="codes.filter(c => c !== source)" @save="save" @cancel="close" />
+    </Sheet>
   </section>
 </template>

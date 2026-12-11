@@ -1,29 +1,34 @@
-/* Спокойный медицинский бланк: белый лист, один кобальтовый цвет действий, жёлтая отметка выбранного. */
+/* Шалфей и мёд: светлый шалфейный фон, белые карточки, зелёные кнопки, медовая отметка выбранного. */
 /* Обычные переменные вместо light-dark(): опрос должен работать и на старых телефонах. */
-:root{color-scheme:light;--bg:#fff;--ink:#16192b;--soft:#5a5f75;--line:#d5d8e3;--field:#f3f4f9;--blue:#1f45c4;--onblue:#fff;--pick:#ffe27a;--red:#b3261e;--s1:#257de0;--s2:#f47230;--s3:#00b894;--band:#1f45c4;--grid:#e7e7e7}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#191919;--ink:#efefef;--soft:#a9acb8;--line:#3d3f48;--field:#24252b;--blue:#8fa8ff;--onblue:#10183a;--pick:#5b4a0a;--red:#ff9a92;--s1:#338ced;--s2:#e76624;--s3:#00a888;--band:#1b2a66;--grid:#303030}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#191919;--ink:#efefef;--soft:#a9acb8;--line:#3d3f48;--field:#24252b;--blue:#8fa8ff;--onblue:#10183a;--pick:#5b4a0a;--red:#ff9a92;--s1:#338ced;--s2:#e76624;--s3:#00a888;--band:#1b2a66;--grid:#303030}
+:root{color-scheme:light;--page:#e7f1ec;--bg:#fff;--ink:#14261f;--soft:#4d5c56;--line:#d3ddd8;--field:#f0f6f2;--main:#0f6e56;--onmain:#fff;--pick:#fbecc4;--pickline:#b98316;--honey:#d9a13a;--red:#b3261e;--s1:#167a5f;--s2:#c48514;--s3:#8a4fbf;--band:#0b4b3b;--grid:#e4ebe7;--backdrop:linear-gradient(155deg,#ebf5f0 0%,#cfe5da 100%);--card:#fff;--shadow:0 12px 40px rgb(20 38 31/.12);--lift:0 2px 12px rgb(20 38 31/.06);--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234d5c56' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#101714;--bg:#1b2320;--ink:#eef3f0;--soft:#a6b3ad;--line:#34413b;--field:#222c28;--main:#6fcfae;--onmain:#0b2a20;--pick:#4a3a0e;--pickline:#e6b450;--honey:#e0a73a;--red:#ff9a92;--s1:#4fbf98;--s2:#e0a73a;--s3:#b58ae6;--band:#0b2a20;--grid:#2a3430;--backdrop:linear-gradient(155deg,#16211c 0%,#0c120f 100%);--card:#1b2320;--shadow:0 12px 40px rgb(0 0 0/.5);--lift:none;--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a6b3ad' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}}
+:root[data-theme=dark]{color-scheme:dark;--page:#101714;--bg:#1b2320;--ink:#eef3f0;--soft:#a6b3ad;--line:#34413b;--field:#222c28;--main:#6fcfae;--onmain:#0b2a20;--pick:#4a3a0e;--pickline:#e6b450;--honey:#e0a73a;--red:#ff9a92;--s1:#4fbf98;--s2:#e0a73a;--s3:#b58ae6;--band:#0b2a20;--grid:#2a3430;--backdrop:linear-gradient(155deg,#16211c 0%,#0c120f 100%);--card:#1b2320;--shadow:0 12px 40px rgb(0 0 0/.5);--lift:none;--chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a6b3ad' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 'Golos Text Variable',system-ui,sans-serif;overflow-x:clip}
-h1{font-size:clamp(28px,5vw,40px);line-height:1.1;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+/* Без якорения прокрутки: оно мешает плавному сворачиванию карточек и строк. */
+html{overflow-anchor:none}
+body{margin:0;background:var(--page);color:var(--ink);font:17px/1.55 'IBM Plex Sans',system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.15;letter-spacing:-.015em;font-weight:600;margin:0 0 16px;text-wrap:balance}
 h1:focus{outline:none}
-h2{font-size:21px;line-height:1.25;margin:0}
-h3{font-size:17px;margin:20px 0 6px}
+h2{font-size:21px;line-height:1.25;margin:0;font-weight:600}
+h3{font-size:17px;margin:20px 0 6px;font-weight:600}
 p{margin:0 0 12px}
-:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+:focus-visible{outline:3px solid var(--main);outline-offset:2px}
 button,input,select,textarea{font:inherit;color:inherit}
-button,.button{min-height:44px;padding:8px 20px;border:1px solid var(--blue);border-radius:8px;background:var(--blue);color:var(--onblue);font-weight:600;cursor:pointer}
+button,.button{min-height:44px;padding:8px 20px;border:1px solid var(--main);border-radius:8px;background:var(--main);color:var(--onmain);font-weight:600;cursor:pointer}
 a.button{display:inline-flex;align-items:center;text-decoration:none}
-a{color:var(--blue)}
-a.button{color:var(--onblue)}
+a{color:var(--main)}
+a.button{color:var(--onmain)}
 textarea{resize:vertical;line-height:1.5}
 button:hover,.button:hover{filter:brightness(1.1)}
 button:disabled{opacity:.45;cursor:default}
-button.ghost{background:none;color:var(--blue)}
+button.ghost{background:none;color:var(--main)}
 button.red{background:var(--red);border-color:var(--red);color:var(--bg)}
-button.link{min-height:0;padding:2px 0;border:0;background:none;color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+button.link{min-height:0;padding:2px 0;border:0;background:none;color:var(--main);text-decoration:underline;text-underline-offset:3px}
 input:not([type=radio],[type=checkbox]),select,textarea{min-height:44px;width:100%;padding:8px 12px;border:1px solid var(--soft);border-radius:8px;background:var(--bg)}
-input[type=radio],input[type=checkbox]{accent-color:var(--blue);width:20px;height:20px;margin:0;flex:none}
+/* Своя стрелка у списков: системная выглядит по-разному в каждом браузере. */
+select{appearance:none;padding-right:40px;background:var(--bg) var(--chevron) no-repeat right 12px center/16px;cursor:pointer;text-overflow:ellipsis}
+select:hover{border-color:var(--main)}
+input[type=radio],input[type=checkbox]{accent-color:var(--main);width:20px;height:20px;margin:0;flex:none}
 fieldset{border:0;margin:0;padding:0}
 legend{padding:0;font-weight:600}
 .hint,.lead{color:var(--soft)}
@@ -35,15 +40,16 @@ legend{padding:0;font-weight:600}
 .demo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 20px;padding:6px max(16px,4vw);background:var(--band);color:#fff;font-size:15px}
 .demo div{display:flex;gap:4px}
 .demo a{display:flex;align-items:center;min-height:44px;padding:0 12px;color:#fff;text-decoration:none;border-radius:8px}
-.demo a[aria-current]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:7px;text-decoration-color:#ffd23f;font-weight:600}
+.demo a[aria-current]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:7px;text-decoration-color:var(--honey);font-weight:600}
 .demo a:focus-visible{outline-color:#fff}
 
-.resp{max-width:780px;margin:auto;padding:clamp(24px,5vw,56px) 16px 64px}
+/* Страницы испытуемого и кабинета – белые карточки на шалфейном фоне. */
+.resp{margin:clamp(12px,3vw,32px) auto;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:var(--lift);max-width:780px;padding:clamp(24px,5vw,56px) clamp(16px,4vw,48px) 48px}
 .progress{display:flex;align-items:center;gap:14px;margin-bottom:28px;font-size:15px;color:var(--soft);white-space:nowrap}
 progress{flex:1;height:8px;appearance:none;border:0;border-radius:4px;background:var(--line);overflow:hidden}
 progress::-webkit-progress-bar{background:var(--line)}
-progress::-webkit-progress-value{background:var(--blue)}
-progress::-moz-progress-bar{background:var(--blue)}
+progress::-webkit-progress-value{background:var(--honey)}
+progress::-moz-progress-bar{background:var(--honey)}
 .note{padding:12px 16px;border-radius:8px;background:var(--field)}
 .facts{margin:0 0 28px;padding-left:20px}
 .facts li{margin-bottom:8px}
@@ -59,19 +65,19 @@ progress::-moz-progress-bar{background:var(--blue)}
 .opts{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px}
 .opts.wrap{display:flex;flex-wrap:wrap;margin-top:8px}
 .opt{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;font-size:15px;line-height:1.25;cursor:pointer}
-.opt:hover{border-color:var(--blue)}
-.opt:has(:checked){background:var(--pick);border-color:var(--ink)}
-.opt:has(:focus-visible){outline:3px solid var(--blue);outline-offset:2px}
+.opt:hover{border-color:var(--main)}
+.opt:has(:checked){background:var(--pick);border-color:var(--pickline);box-shadow:inset 0 0 0 1px var(--pickline)}
+.opt:has(:focus-visible){outline:3px solid var(--main);outline-offset:2px}
 .opt input:focus-visible{outline:none}
 [data-bad] .opt,[data-bad] .check,[data-bad] input,[data-bad] textarea{border-color:var(--red)}
 .resp .actions{justify-content:space-between;margin-top:28px}
 .resp .actions>:last-child{margin-left:auto}
 .code{margin:12px 0 16px}
-.code button{padding:10px 22px;background:var(--pick);font-size:36px;font-weight:700}
+.code button{padding:10px 22px;background:var(--pick);font-size:36px;font-weight:600}
 .code .text{letter-spacing:.08em}
 .copy{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 12px;max-width:100%}
 .copy button{display:inline-flex;align-items:center;gap:10px;border:0;color:var(--ink);text-align:left}
-.copy svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--blue);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.copy svg{flex:none;width:22px;height:22px;fill:none;stroke:var(--main);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .code svg{width:28px;height:28px;stroke:var(--ink)}
 .copy .tip{font-size:15px;font-weight:600}
 .copy .bad{color:var(--red)}
@@ -79,13 +85,14 @@ progress::-moz-progress-bar{background:var(--blue)}
 .url button:hover .text{text-decoration:underline;text-underline-offset:4px}
 .finish .ghost{margin-top:16px}
 
-.admin{max-width:1280px;margin:auto;padding:28px max(16px,3vw) 64px}
+/* Кабинет занимает всю страницу, содержимое не шире 1280 px. */
+/* Снизу место под плавающую плашку отмеченных прохождений, чтобы она не закрывала последние строки. */
+.admin{min-height:100vh;min-height:100dvh;padding:28px max(16px,3vw,(100% - 1280px) / 2) 112px;background:var(--bg)}
 .admin header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-bottom:16px}
 .admin h1{font-size:32px;margin:0}
-.tabs{display:flex;flex-wrap:wrap;gap:0 24px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap;gap:0 24px;margin-bottom:28px;border-bottom:1px solid var(--line)}
 .tabs button{padding:8px 0;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--soft)}
-.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--blue)}
-.status{min-height:24px;margin:8px 0;font-size:15px;color:var(--soft)}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--main)}
 .filters{display:grid;grid-template-columns:1.2fr .7fr 1fr 1.5fr .8fr .8fr;gap:12px;margin-bottom:16px;padding:16px;border-radius:8px;background:var(--field);font-size:15px}
 .filters label{display:flex;flex-direction:column;justify-content:end;gap:4px}
 .filters .all{grid-column:1/-1}
@@ -102,7 +109,10 @@ thead th button{width:100%;min-height:44px;padding:8px 10px;border:0;border-radi
 thead th[aria-sort]{color:var(--ink)}
 th[aria-sort=ascending] button::after{content:' ↑' / ''}
 th[aria-sort=descending] button::after{content:' ↓' / ''}
-.admin>.table tbody th{position:sticky;left:0;background:var(--bg)}
+.admin>.table tbody th,.admin>.table thead th:first-child{position:sticky;left:0;z-index:1;background:var(--bg)}
+/* В первом столбце шапки галочка и кнопка сортировки стоят на одной линии с галочками и кодами строк. */
+.admin>.table thead th:has(>.pick){padding-left:10px}
+.admin>.table thead th:has(>.pick) button{width:auto;padding-left:0}
 .admin>.table tbody .link{min-height:28px}
 .keys td{white-space:normal}
 .keys article{margin:28px 0}
@@ -110,19 +120,14 @@ th[aria-sort=descending] button::after{content:' ↓' / ''}
 .part{margin:0 0 4px;color:var(--soft);font-weight:600}
 .pick b{padding:0 8px;border-radius:4px;background:var(--pick)}
 .keys .actions,.surveys .actions{align-items:center;margin:12px 0}
-.surveys{max-width:900px}
 .surveys article,.keys article{padding-bottom:24px;border-bottom:1px solid var(--line)}
 .surveys article{margin:24px 0}
 .surveys article ol{margin:8px 0;padding-left:24px}
-.surveys form{margin-top:32px}
-.surveys form h2{margin-bottom:16px}
 .url{font-weight:600;overflow-wrap:anywhere}
 p.url{margin:4px 0 0;font-size:19px}
 .state{display:flex;flex-wrap:wrap;gap:4px 20px;color:var(--soft);font-size:15px}
-.mark{padding:0 8px;border-radius:4px;background:var(--pick);color:var(--ink)}
 .field>.pick:not(.check){display:flex;padding:6px 0;margin:0;font-weight:400;align-items:center;gap:12px;min-height:44px;cursor:pointer}
 .editor{max-width:900px}
-.editor h2{margin:8px 0 20px;font-size:26px}
 .editor .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:0 20px}
 .preset{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px;font-size:15px}
 .field>.preset:not(.check){display:flex;font-weight:400}
@@ -136,6 +141,10 @@ p.url{margin:4px 0 0;font-size:19px}
 .scale .link{justify-self:start;min-height:44px}
 .editor .note{margin-top:20px}
 .editor .actions{align-items:center;margin-top:24px}
+/* Шапка раздела: пояснение слева, кнопка добавления справа. */
+.head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 32px}
+.head p{flex:1 1 360px;max-width:640px;margin:0}
+.head button{flex:none}
 .pager{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px;font-size:15px}
 .pager .link{margin-left:auto}
 .empty{padding:28px 0;color:var(--soft)}
@@ -153,7 +162,7 @@ p.url{margin:4px 0 0;font-size:19px}
 .profile ul b{color:var(--ink);font-weight:600}
 .norm{fill:var(--grid);opacity:.7}
 .line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.tooltip{position:absolute;top:0;z-index:1;display:grid;gap:2px;max-width:60%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 4px 14px rgb(10 14 35 / .15);font-size:14px;line-height:1.35;pointer-events:none}
+.tooltip{position:absolute;top:0;z-index:1;display:grid;gap:2px;max-width:60%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 4px 14px rgb(8 28 20 / .15);font-size:14px;line-height:1.35;pointer-events:none}
 .tooltip i{display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%}
 .profile text{fill:var(--soft);font-size:14px;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 .profile .name{fill:var(--ink)}
@@ -172,16 +181,55 @@ p.url{margin:4px 0 0;font-size:19px}
 .hist i{width:min(24px,80%);border-radius:4px 4px 0 0;background:var(--s1)}
 .hist small{width:100%;padding-top:4px;border-top:1px solid var(--soft);font-size:13px;text-align:center;color:var(--soft)}
 details{margin-top:12px}
-summary{min-height:32px;color:var(--blue);cursor:pointer;font-size:15px}
+summary{min-height:32px;color:var(--main);cursor:pointer;font-size:15px}
 
 dialog{width:min(960px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);overflow:auto}
-dialog::backdrop{background:rgb(10 14 35 / .55)}
+dialog::backdrop{background:rgb(8 28 20 / .55)}
 dialog ol{padding-left:28px;font-size:15px}
 dialog li{margin-bottom:6px}
 .danger{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:24px}
+/* Отметки в таблице ответов и действия с отмеченными. */
+.admin input.pick{margin-right:12px;vertical-align:middle}
+.bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;max-width:100%;padding:10px 12px 10px 20px;border:1px solid var(--pickline);border-radius:12px;background:var(--pick);box-shadow:var(--shadow);font-size:15px}
+.rise-enter-from,.rise-leave-to{opacity:0;translate:0 16px}
+/* Нижняя панель: всплывающие сообщения над плашкой отмеченных. Пустые места пропускают щелчки к странице. */
+.dock{position:fixed;z-index:10;left:50%;bottom:max(20px,env(safe-area-inset-bottom));translate:-50% 0;width:max-content;max-width:calc(100vw - 24px);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.dock>*{pointer-events:auto}
+.toasts{display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+/* Медовая плашка с тёмно-коричневым текстом, контраст больше 7:1 в обеих темах. */
+.toast{display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 24px));padding:10px 8px 10px 18px;border:1px solid var(--pickline);border-radius:10px;background:var(--honey);color:#1f1a0a;box-shadow:var(--shadow);font-size:15px;pointer-events:auto}
+.toast.error{border-color:var(--red);background:var(--red);color:var(--bg)}
+.toast-enter-from,.toast-leave-to{opacity:0;translate:0 12px}
+.toast-leave-active{position:absolute}
+@media(prefers-reduced-motion:no-preference){.toast-enter-active,.toast-leave-active{transition:opacity .2s ease,translate .2s ease}.toast-move{transition:translate .2s ease}}
+/* Строки таблицы ответов: новые проявляются, оставшиеся плавно переезжают на новые места, удаляемые сначала гаснут. */
+.row-enter-from{opacity:0}
+.row-leave-active{display:none}
+tr.gone{opacity:0}
+@media(prefers-reduced-motion:no-preference){.row-enter-active{transition:opacity .3s ease}.row-move{transition:transform .3s cubic-bezier(.2,0,0,1)}tr.gone{transition:opacity .25s ease}}
+@media(prefers-reduced-motion:no-preference){.rise-enter-active,.rise-leave-active{transition:opacity .18s ease,translate .18s ease}}
+/* Окно подтверждения перед необратимым действием. */
+/* Окно с формой: шапка и кнопки остаются на месте, прокручивается только форма. */
+dialog.sheet{width:min(600px,calc(100vw - 24px));padding:0;border-radius:16px;box-shadow:var(--shadow)}
+dialog.sheet.wide{width:min(980px,calc(100vw - 24px))}
+.sheet>header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 16px 16px 24px;border-bottom:1px solid var(--line);background:var(--bg)}
+.sheet>header h2{margin:0}
+.sheet-body{padding:24px 24px 0}
+.sheet form>.actions{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;gap:12px;margin:24px -24px 0;padding:16px 24px;border-top:1px solid var(--line);background:var(--bg)}
+.sheet .close,.toast .close{min-height:36px;min-width:36px;padding:0;border:0;background:none;color:inherit;font-size:24px;line-height:1;opacity:.75}
+.sheet .close:hover,.toast .close:hover{opacity:1}
+@media(prefers-reduced-motion:no-preference){dialog.sheet[open],dialog.ask[open]{animation:pop .2s cubic-bezier(.2,0,0,1)}dialog.sheet[open]::backdrop,dialog.ask[open]::backdrop{animation:dim .2s ease}}
+@keyframes pop{from{opacity:0;scale:.97;translate:0 8px}}
+@keyframes dim{from{opacity:0}}
+dialog.ask{width:min(460px,calc(100vw - 24px));padding:0;border-radius:16px;box-shadow:var(--shadow)}
+.ask>div{padding:24px}
+.ask h2{margin-bottom:12px}
+.ask p{margin:0;color:var(--soft)}
+.ask .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;margin-top:24px}
 
 @media(max-width:860px){.scale{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){
+  .resp{margin:0;border-width:0 0 1px;border-radius:0;box-shadow:none}
   .opts{grid-template-columns:minmax(0,1fr)}
   .opts[style*="--n: 2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
   .admin h1{font-size:28px}
@@ -189,3 +237,14 @@ dialog li{margin-bottom:6px}
   .hist small{font-size:13px}
 }
 @media(prefers-reduced-motion:no-preference){.opt{transition:background .12s}}
+
+/* Вход в кабинет: карточка по центру экрана на цветном фоне. */
+.gate{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:var(--backdrop)}
+.gate .card{width:100%;max-width:420px;padding:clamp(24px,6vw,40px);background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.gate h1{font-size:26px;margin:0 0 6px}
+.gate .lead{margin:0 0 24px;font-size:15px}
+.gate .field{margin:0 0 16px}
+.gate label{display:block;font-weight:600;margin-bottom:6px}
+.gate .err{margin:0}
+.gate .actions{margin-top:20px}
+.gate .actions button{flex:1}

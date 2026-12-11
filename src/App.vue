@@ -6,8 +6,11 @@ import { fields } from './lib/battery'
 import { cloud, repo } from './lib/store'
 import type { Battery } from './lib/types'
 
-// #admin – кабинет, #t/код – ссылка опроса, #test – общая ссылка, #preview/код – предпросмотр теста
-type View = { admin: true } | { key: string; battery?: Battery; closed?: boolean; preview?: boolean; offline?: boolean }
+/** Опрос, который открывает кнопка «Респондент» в демо. */
+const DEMO = 'k7m4qx'
+
+// #admin – кабинет, #t/код – ссылка опроса, #preview/код – предпросмотр теста. У каждого опроса своя ссылка, общей нет.
+type View = { admin: true } | { key: string; battery?: Battery; closed?: boolean; preview?: boolean; offline?: boolean; noLink?: boolean }
 const view = shallowRef<View>()
 
 async function sync() {
@@ -17,12 +20,10 @@ async function sync() {
     // В рабочей версии тесты видит только вошедший исследователь.
     const test = await repo.config().then(c => c.tests.find(t => t.code === id), () => undefined)
     view.value = { key: location.hash, preview: true, battery: test && { version: '', fields, tests: [test] } }
-  } else {
-    const own = kind === 't'
+  } else if (kind !== 't' || !id) view.value = { key: '', noLink: true }
+  else {
     try {
-      const survey = await repo.survey(own ? id : undefined)
-      // Общая ссылка сразу ведёт на адрес опроса: если её переключат, начавший человек после обновления страницы останется в своём опросе.
-      if (!own && survey) try { history.replaceState(null, '', '#t/' + survey.battery.version) } catch { /* опрос откроется и без смены адреса */ }
+      const survey = await repo.survey(id)
       view.value = { key: survey?.battery.version ?? '', battery: survey?.battery, closed: survey ? !survey.open : undefined }
     } catch {
       view.value = { key: '', offline: true }
@@ -38,7 +39,7 @@ onUnmounted(() => removeEventListener('hashchange', sync))
   <nav v-if="!cloud" class="demo" aria-label="Режим прототипа">
     <span>Прототип, данные вымышленные</span>
     <div>
-      <a href="#test" :aria-current="view && !('admin' in view) ? 'page' : undefined">Респондент</a>
+      <a :href="'#t/' + DEMO" :aria-current="view && !('admin' in view) ? 'page' : undefined">Респондент</a>
       <a href="#admin" :aria-current="view && 'admin' in view ? 'page' : undefined">Исследователь</a>
     </div>
   </nav>
@@ -46,6 +47,7 @@ onUnmounted(() => removeEventListener('hashchange', sync))
     <Gate v-if="'admin' in view" />
     <Respondent v-else-if="view.battery" :key="view.key" :battery="view.battery" :closed="view.closed" :preview="view.preview" />
     <main v-else-if="view.offline" class="resp"><h1>Опрос не загрузился</h1><p>Проверьте подключение к интернету и обновите страницу.</p></main>
+    <main v-else-if="view.noLink" class="resp"><h1>Нужна ссылка на опрос</h1><p>Откройте ссылку, которую прислал исследователь. У каждого опроса она своя.</p></main>
     <main v-else class="resp"><h1>Опрос не найден</h1><p>Проверьте ссылку или попросите исследователя прислать её ещё раз.</p></main>
   </template>
 </template>

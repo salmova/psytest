@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import '@fontsource-variable/golos-text'
+import './fonts.css'
 import './style.css'
 import App from './App.vue'
 

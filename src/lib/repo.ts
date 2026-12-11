@@ -7,18 +7,19 @@ import type { Answers, Config, PublicSurvey, ResponseRow, Submission, Survey, Te
 
 /** Единственная точка доступа к данным: здесь в браузере, в cloud.ts в Supabase. */
 export interface Repo {
-  /** Опрос для испытуемого по коду ссылки, без кода – по общей ссылке. */
-  survey(id?: string): Promise<PublicSurvey | null>
+  /** Опрос для испытуемого по коду его ссылки. */
+  survey(id: string): Promise<PublicSurvey | null>
   config(): Promise<Config>
   list(): Promise<ResponseRow[]>
   submit(survey: string, s: Submission): Promise<ResponseRow>
-  remove(id: string): Promise<void>
+  /** Удаляет прохождения по номерам, возвращает, сколько удалено. */
+  remove(ids: string[]): Promise<number>
   /** Вопросы и ключ меняются, только пока теста нет ни в одном опросе: иначе собранные ответы потеряют смысл. */
   saveTest(t: Test): Promise<void>
+  /** Убирает тест из списка. Опросы с ним работают дальше: у каждого своя копия теста. */
   removeTest(code: string): Promise<void>
   addSurvey(title: string, tests: string[]): Promise<Survey>
   setOpen(id: string, open: boolean): Promise<void>
-  setMain(id: string): Promise<void>
   removeSurvey(id: string): Promise<void>
   /** Возвращает демо-ответы, не трогая добавленные тесты и опросы. */
   reset(): Promise<void>
@@ -31,7 +32,7 @@ export const KEY = 'psytest.state.2'
 // В адресе нет названия методики: испытуемый не должен узнать его заранее.
 const ammonSurvey: Survey = { id: 'k7m4qx', title: 'Тест Аммона', tests: [ammon.code], open: true }
 const demoSurvey: Survey = { id: 'p3w9tc', title: 'Два коротких теста подряд (пример)', tests: demoTests.map(t => t.code), open: true }
-export const seedConfig = (): Config => structuredClone({ tests: [ammon, ...demoTests], surveys: [ammonSurvey, demoSurvey], main: ammonSurvey.id })
+export const seedConfig = (): Config => structuredClone({ tests: [ammon, ...demoTests], surveys: [ammonSurvey, demoSurvey] })
 
 export function addRow(c: Config, survey: string, rows: ResponseRow[], s: Submission, id: string): ResponseRow {
   const found = c.surveys.find(x => x.id === survey)
@@ -113,12 +114,12 @@ const mustBeFree = (code: string) => { if (used(code)) throw new Error(`Тест
 export const repo: Repo = {
   async survey(id) {
     const c = load()
-    const s = c.surveys.find(x => x.id === (id?.toLowerCase() ?? c.main))
+    const s = c.surveys.find(x => x.id === id.toLowerCase())
     return s ? { battery: batteryOf(c, s), open: s.open } : null
   },
   async config() {
-    const { tests, surveys, main } = load()
-    return JSON.parse(JSON.stringify({ tests, surveys, main })) as Config
+    const { tests, surveys } = load()
+    return JSON.parse(JSON.stringify({ tests, surveys })) as Config
   },
   async list() { return [...load().rows] },
   async submit(survey, s) {
@@ -126,15 +127,23 @@ export const repo: Repo = {
     save({ rows: [...load().rows, row] })
     return row
   },
-  async remove(id) { save({ rows: load().rows.filter(r => r.id !== id) }) },
+  async remove(ids) {
+    const { rows } = load(), gone = new Set(ids), keep = rows.filter(r => !gone.has(r.id))
+    save({ rows: keep })
+    return rows.length - keep.length
+  },
   async saveTest(t) {
     mustBeFree(t.code)
     const { tests } = load()
     save({ tests: tests.some(x => x.code === t.code) ? tests.map(x => (x.code === t.code ? t : x)) : [...tests, t] })
   },
   async removeTest(code) {
-    mustBeFree(code)
-    save({ tests: load().tests.filter(t => t.code !== code) })
+    // Опросы демо ссылаются на тесты из списка, поэтому перед удалением сохраняем им копию.
+    const c = load()
+    save({
+      surveys: c.surveys.map(s => (s.tests.includes(code) && !s.battery ? { ...s, battery: batteryOf(c, s) } : s)),
+      tests: c.tests.filter(t => t.code !== code),
+    })
   },
   async addSurvey(title, tests) {
     const s: Survey = { id: newCode().toLowerCase(), title, tests: [...tests], open: true }
@@ -142,10 +151,9 @@ export const repo: Repo = {
     return s
   },
   async setOpen(id, open) { save({ surveys: load().surveys.map(s => (s.id === id ? { ...s, open } : s)) }) },
-  async setMain(id) { save({ main: id }) },
   async removeSurvey(id) {
-    const { rows, main, surveys } = load()
-    if (main === id || rows.some(r => r.survey === id)) throw new Error('У опроса есть ответы или он открыт по общей ссылке')
+    const { rows, surveys } = load()
+    if (rows.some(r => r.survey === id)) throw new Error('У опроса есть ответы')
     save({ surveys: surveys.filter(s => s.id !== id) })
   },
   async reset() {

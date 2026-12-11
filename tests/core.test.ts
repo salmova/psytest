@@ -165,7 +165,6 @@ test('опросы: замеры считаются отдельно, тест �
   await repo.saveTest(t)
   const s = await repo.addSurvey('Новый', ['NEW', 'A'])
   await assert.rejects(repo.saveTest(t), /уже входит/)
-  await assert.rejects(repo.removeTest('NEW'), /уже входит/)
   await repo.submit(s.id, { ...person, answers: { NEW: all(t, 1), A: all(A, 5) } })
   await assert.rejects(repo.removeSurvey(s.id), /есть ответы/)
   await repo.reset()
@@ -180,10 +179,29 @@ test('supabase/seed.sql совпадает с тестом Аммона в ко�
   assert.equal(fresh, readFileSync('supabase/seed.sql', 'utf8'), 'перегенерируйте: node scripts/seed.ts > supabase/seed.sql')
 })
 
-test('опрос для испытуемого в демо: по коду и по общей ссылке', async () => {
+test('опрос для испытуемого в демо: только по коду своей ссылки', async () => {
   await repo.reset()
-  const main = await repo.survey()
-  assert.equal(main?.battery.version, 'k7m4qx')
+  assert.equal((await repo.survey('k7m4qx'))?.battery.version, 'k7m4qx')
   assert.equal((await repo.survey('P3W9TC'))?.battery.tests.length, 2)
   assert.equal(await repo.survey('zzzzzz'), null)
+})
+
+test('удаление: тест из опроса и несколько прохождений сразу', async () => {
+  await repo.reset()
+  const before = await repo.list()
+  // Тест убирается из списка, а опрос с ним открывается и считает баллы по своей копии.
+  await repo.removeTest('A')
+  const c = await repo.config()
+  assert.ok(!c.tests.some(t => t.code === 'A'))
+  assert.deepEqual((await repo.survey('p3w9tc'))?.battery.tests.map(t => t.code), ['A', 'B'])
+  const person = before.find(r => r.survey === 'p3w9tc')!
+  const row = await repo.submit('p3w9tc', person)
+  assert.deepEqual(row.scores.A, person.scores.A)
+
+  const two = before.filter(r => r.participant === person.participant).map(r => r.id)
+  assert.equal(await repo.remove([...two, 'нет-такого']), two.length)
+  const after = await repo.list()
+  assert.equal(after.length, before.length + 1 - two.length)
+  assert.ok(!after.some(r => two.includes(r.id)))
+  await repo.reset()
 })

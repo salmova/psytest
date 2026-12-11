@@ -11,13 +11,18 @@ import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, reactive }
 import { batteryOf, fields } from '../lib/battery'
 import { longTable, scaleName, toCsv, workbook } from '../lib/export'
 import { KEY } from '../lib/repo'
+import { confirm } from '../lib/confirm'
+import { wait } from '../lib/motion'
+import { notify } from '../lib/toast'
 import { auth, cloud, repo } from '../lib/store'
 import { saveFile } from '../lib/saveFile'
 import type { Battery, Config, ResponseRow, Test } from '../lib/types'
 import Analytics from './Analytics.vue'
+import Confirm from './Confirm.vue'
 import Profile from './Profile.vue'
 import Surveys from './Surveys.vue'
 import Tests from './Tests.vue'
+import Toasts from './Toasts.vue'
 
 const PAGE = 20
 const rows = ref<ResponseRow[]>([])
@@ -26,18 +31,20 @@ const tabs = [['data', 'Ответы'], ['charts', 'Графики'], ['surveys'
 const f = reactive({ q: '', wave: '', sex: '', edu: '', from: '', to: '' })
 const sort = reactive({ key: 'date', dir: -1 })
 const pageNo = ref(0)
-const message = ref('')
 const unit = ref<'raw' | 't'>('raw')
 const open = ref<ResponseRow>()
-const ask = ref(false)
+/** Отмеченные прохождения. Удаляются только те из них, что видны при текущих фильтрах. */
+const picked = reactive(new Set<string>())
+/** Прохождения, которые сейчас плавно исчезают перед удалением. */
+const fading = reactive(new Set<string>())
 const dialog = ref<HTMLDialogElement>()
 
-const failure = (e: unknown) => { message.value = 'Не получилось: ' + (e instanceof Error ? e.message : String(e)) }
+const failure = (e: unknown) => notify('Не получилось: ' + (e instanceof Error ? e.message : String(e)), true)
 async function reload() {
   try {
     const c = await repo.config()
     rows.value = await repo.list()
-    if (!c.surveys.some(s => s.id === surveyId.value)) surveyId.value = c.main || c.surveys[0]?.id || ''
+    if (!c.surveys.some(s => s.id === surveyId.value)) surveyId.value = c.surveys[0]?.id || ''
     config.value = c
   } catch (e) { failure(e) }
 }
@@ -54,17 +61,17 @@ const battery = computed<Battery>(() => {
 })
 async function changed(text: string) {
   await reload()
-  message.value = text
+  notify(text)
 }
 function choose() {
   clear()
+  picked.clear()
   Object.assign(sort, { key: 'date', dir: -1 })
   pageNo.value = 0
 }
 function results(id: string) {
   surveyId.value = id
   tab.value = 'data'
-  message.value = ''
   choose()
 }
 
@@ -102,6 +109,22 @@ const current = computed(() => Math.min(pageNo.value, pageCount.value - 1))
 const shown = computed(() => sorted.value.slice(current.value * PAGE, (current.value + 1) * PAGE))
 const people = computed(() => new Set(filtered.value.map(r => r.participant)).size)
 const active = computed(() => Object.values(f).some(Boolean))
+const chosen = computed(() => filtered.value.filter(r => picked.has(r.id)))
+const chosenPeople = computed(() => new Set(chosen.value.map(r => r.participant)).size)
+const allPicked = computed(() => !!filtered.value.length && chosen.value.length === filtered.value.length)
+// Общая галочка: если что-то отмечено – снимает все отметки, иначе отмечает все найденные.
+async function pickAll(e: Event) {
+  if (chosen.value.length) picked.clear()
+  else for (const r of filtered.value) picked.add(r.id)
+  // Браузер сам переключил галочку, а Vue не обновит её, если вычисленное значение не изменилось.
+  await nextTick()
+  const box = e.target as HTMLInputElement
+  box.checked = allPicked.value
+  box.indeterminate = !!chosen.value.length && !allPicked.value
+}
+const plural = new Intl.PluralRules('ru')
+const passes = (n: number) => ({ one: 'прохождение', few: 'прохождения' } as Record<string, string>)[plural.select(n)] ?? 'прохождений'
+const pick = (id: string) => (picked.has(id) ? picked.delete(id) : picked.add(id))
 
 function by(key: string) {
   sort.dir = sort.key === key ? -sort.dir : 1
@@ -114,24 +137,51 @@ const clear = () => Object.assign(f, { q: '', wave: '', sex: '', edu: '', from: 
 async function download(kind: 'xlsx' | 'csv') {
   const list = [...filtered.value].sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
   const data = kind === 'xlsx' ? workbook(battery.value, list) : toCsv(longTable(battery.value, list))
-  message.value = await saveFile(`results-${battery.value.version}.${kind}`, data)
+  notify(await saveFile(`results-${battery.value.version}.${kind}`, data))
 }
 async function details(r: ResponseRow) {
   open.value = r
-  ask.value = false
   await nextTick()
   dialog.value?.showModal()
 }
+/** Строки гаснут, пока база удаляет, затем убираются, и остальные плавно смыкаются. */
+async function drop(ids: string[]) {
+  for (const id of ids) fading.add(id)
+  try {
+    const [n] = await Promise.all([repo.remove(ids), wait(250)])
+    const gone = new Set(ids)
+    rows.value = rows.value.filter(r => !gone.has(r.id))
+    for (const id of ids) picked.delete(id)
+    return n
+  } finally {
+    for (const id of ids) fading.delete(id)
+  }
+}
 async function remove() {
-  try { await repo.remove(open.value!.id) } catch (e) { dialog.value?.close(); return failure(e) }
+  const r = open.value!
+  if (!await confirm({ title: 'Удалить прохождение?', text: `Участник ${r.participant}, замер ${r.wave}. Восстановить его не получится.` })) return
   dialog.value?.close()
+  try { await drop([r.id]) } catch (e) { return failure(e) }
   await reload()
-  message.value = 'Прохождение удалено.'
+  notify('Прохождение удалено.')
+}
+async function removeMany() {
+  const ids = chosen.value.map(r => r.id)
+  const ok = await confirm({
+    title: `Удалить ${ids.length} ${passes(ids.length)}?`,
+    text: `Респондентов: ${chosenPeople.value}. Восстановить ответы не получится.`,
+  })
+  if (!ok) return
+  try {
+    const n = await drop(ids)
+    await reload()
+    notify(n === ids.length ? `Удалено прохождений: ${n}.` : `Удалено прохождений: ${n} из ${ids.length}. Остальные уже были удалены или нет прав, обновите страницу.`)
+  } catch (e) { failure(e) }
 }
 async function reset() {
   await repo.reset()
   await reload()
-  message.value = 'Исходные демо-ответы восстановлены, ваши тесты и опросы не изменились.'
+  notify('Исходные демо-ответы восстановлены, ваши тесты и опросы не изменились.')
 }
 const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => i.n === n)).map(s => s.short).join(', ')
 </script>
@@ -139,7 +189,7 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
 <template>
   <main class="admin">
     <header>
-      <h1>Кабинет исследователя</h1>
+      <h1>Управление исследованием</h1>
       <div class="actions">
         <template v-if="tab === 'data' || tab === 'charts'">
           <button type="button" :disabled="!filtered.length" @click="download('xlsx')">Скачать Excel</button>
@@ -149,9 +199,8 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
       </div>
     </header>
     <div class="tabs" role="group" aria-label="Раздел">
-      <button v-for="[k, title] in tabs" :key="k" type="button" :aria-pressed="tab === k" @click="tab = k; message = ''">{{ title }}</button>
+      <button v-for="[k, title] in tabs" :key="k" type="button" :aria-pressed="tab === k" @click="tab = k">{{ title }}</button>
     </div>
-    <p class="status" role="status">{{ message }}</p>
 
     <template v-if="config">
     <search v-if="tab === 'data' || tab === 'charts'" class="filters">
@@ -170,15 +219,15 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
       <div class="table" tabindex="0" role="region" aria-label="Таблица ответов">
         <table>
           <thead><tr>
-            <th scope="col" :aria-sort="aria('id')"><button type="button" aria-description="Сортировка" @click="by('id')">Код</button></th>
+            <th scope="col" :aria-sort="aria('id')"><input type="checkbox" class="pick" :checked="allPicked" :indeterminate="!!chosen.length && !allPicked" :disabled="!filtered.length" :aria-label="chosen.length ? 'Снять все отметки' : 'Отметить все найденные прохождения: ' + filtered.length" :title="chosen.length ? 'Снять все отметки' : 'Отметить все'" @change="pickAll"><button type="button" aria-description="Сортировка" @click="by('id')">Код</button></th>
             <th v-for="c in cols" :key="c.key" scope="col" :class="{ num: c.num }" :aria-sort="aria(c.key)"><button type="button" aria-description="Сортировка" :title="c.hint" @click="by(c.key)">{{ c.title }}</button></th>
           </tr></thead>
-          <tbody>
-            <tr v-for="r in shown" :key="r.id">
-              <th scope="row"><button type="button" class="link" :aria-label="'Открыть ответы ' + r.participant + ', замер ' + r.wave" @click="details(r)">{{ r.participant }}</button></th>
+          <TransitionGroup tag="tbody" name="row">
+            <tr v-for="r in shown" :key="r.id" :class="{ gone: fading.has(r.id) }">
+              <th scope="row"><input type="checkbox" class="pick" :checked="picked.has(r.id)" :aria-label="'Отметить ' + r.participant + ', замер ' + r.wave" @change="pick(r.id)"><button type="button" class="link" :aria-label="'Открыть ответы ' + r.participant + ', замер ' + r.wave" @click="details(r)">{{ r.participant }}</button></th>
               <td v-for="c in cols" :key="c.key" :class="{ num: c.num }">{{ c.show ? c.show(r) : c.get(r) }}</td>
             </tr>
-          </tbody>
+          </TransitionGroup>
         </table>
         <p v-if="!shown.length" class="empty">{{ own.length ? 'По этим фильтрам ничего не найдено.' : 'По этой ссылке пока никто не отвечал.' }}</p>
       </div>
@@ -216,10 +265,20 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
           </details>
         </section>
         <div class="danger">
-          <button v-if="!ask" type="button" class="ghost" @click="ask = true">Удалить прохождение</button>
-          <template v-else><span>Удалить без возможности восстановления?</span><button type="button" class="red" @click="remove">Удалить</button><button type="button" class="ghost" @click="ask = false">Отмена</button></template>
+          <button type="button" class="ghost" @click="remove">Удалить прохождение</button>
         </div>
       </template>
     </dialog>
+    <Confirm />
+    <!-- Внизу экрана поверх страницы: сообщения и действия с отмеченными, таблица от них не сдвигается. -->
+    <div class="dock">
+      <Toasts />
+      <Transition name="rise">
+        <div v-if="tab === 'data' && chosen.length" class="bulk" role="group" aria-label="Отмеченные прохождения">
+          <span>Отмечено прохождений: <b>{{ chosen.length }}</b>, респондентов: <b>{{ chosenPeople }}</b>.</span>
+          <button type="button" class="ghost" @click="removeMany">Удалить отмеченные</button>
+        </div>
+      </Transition>
+    </div>
   </main>
 </template>

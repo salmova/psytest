@@ -52,8 +52,7 @@ export interface Survey {
 /** Опрос глазами испытуемого: вопросы без ключа и норм. */
 export interface PublicSurvey { battery: Battery; open: boolean }
 
-/** main – опрос, который открывается по общей ссылке. */
-export interface Config { tests: Test[]; surveys: Survey[]; main: string }
+export interface Config { tests: Test[]; surveys: Survey[] }
 
 /** answers[код теста][номер пункта] = исходный код ответа */
 export type Answers = Record<string, Record<number, number>>

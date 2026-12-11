@@ -7,7 +7,7 @@ const surveyId = ref('')
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, reactive } from 'vue'
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, reactive, watch } from 'vue'
 import { batteryOf, fields } from '../lib/battery'
 import { longTable, scaleName, toCsv, workbook } from '../lib/export'
 import { KEY } from '../lib/repo'
@@ -125,6 +125,11 @@ async function pickAll(e: Event) {
 const plural = new Intl.PluralRules('ru')
 const passes = (n: number) => ({ one: 'прохождение', few: 'прохождения' } as Record<string, string>)[plural.select(n)] ?? 'прохождений'
 const pick = (id: string) => (picked.has(id) ? picked.delete(id) : picked.add(id))
+// Отметки на строках, скрытых фильтром, снимаются, чтобы потом не удалить их незаметно.
+watch(filtered, list => {
+  const seen = new Set(list.map(r => r.id))
+  for (const id of picked) if (!seen.has(id)) picked.delete(id)
+})
 
 function by(key: string) {
   sort.dir = sort.key === key ? -sort.dir : 1
@@ -137,7 +142,8 @@ const clear = () => Object.assign(f, { q: '', wave: '', sex: '', edu: '', from: 
 async function download(kind: 'xlsx' | 'csv') {
   const list = [...filtered.value].sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
   const data = kind === 'xlsx' ? workbook(battery.value, list) : toCsv(longTable(battery.value, list))
-  notify(await saveFile(`results-${battery.value.version}.${kind}`, data))
+  const r = await saveFile(`results-${battery.value.version}.${kind}`, data)
+  notify(r.text, !r.ok)
 }
 async function details(r: ResponseRow) {
   open.value = r
@@ -161,7 +167,7 @@ async function remove() {
   const r = open.value!
   if (!await confirm({ title: 'Удалить прохождение?', text: `Участник ${r.participant}, замер ${r.wave}. Восстановить его не получится.` })) return
   dialog.value?.close()
-  try { await drop([r.id]) } catch (e) { return failure(e) }
+  try { await drop([r.id]) } catch (e) { await reload(); return failure(e) }
   await reload()
   notify('Прохождение удалено.')
 }
@@ -176,7 +182,11 @@ async function removeMany() {
     const n = await drop(ids)
     await reload()
     notify(n === ids.length ? `Удалено прохождений: ${n}.` : `Удалено прохождений: ${n} из ${ids.length}. Остальные уже были удалены или нет прав, обновите страницу.`)
-  } catch (e) { failure(e) }
+  } catch (e) {
+    // Часть могла удалиться до ошибки: показываем то, что осталось в базе.
+    await reload()
+    failure(e)
+  }
 }
 async function reset() {
   await repo.reset()

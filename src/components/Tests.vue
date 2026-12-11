@@ -43,9 +43,9 @@ async function close() {
 const copy = (t: Test) => edit({ ...toForm(t), code: freeCode(codes.value), title: t.title + ', копия' })
 
 async function save(t: Test) {
-  // Код могли изменить: тогда старую запись убираем.
-  if (source.value && source.value !== t.code) await repo.removeTest(source.value)
   await repo.saveTest(t)
+  // Код могли изменить: старую запись убираем, только когда новая уже сохранена.
+  if (source.value && source.value !== t.code) await repo.removeTest(source.value)
   form.value = undefined
   fresh.value = t.code
   emit('changed', `Тест «${t.title}» сохранён. Проверьте его в предпросмотре, затем создайте ссылку в разделе «Опросы и ссылки».`)

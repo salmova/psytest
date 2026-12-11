@@ -30,8 +30,13 @@ async function surveys(): Promise<SurveyRow[]> {
   return check(await db().from('surveys').select('id, title, definition, is_open').order('created_at')) as SurveyRow[]
 }
 
-async function mustBeFree(code: string) {
-  if ((await surveys()).some(s => s.definition.tests.some(t => t.code === code))) throw new Error(`Тест ${code} уже входит в опрос`)
+async function library(): Promise<Test[]> {
+  return (check(await db().from('tests').select('definition').order('code')) as { definition: Test }[]).map(t => t.definition)
+}
+async function answered(id: string) {
+  const r = await db().from('responses').select('id', { count: 'exact', head: true }).eq('survey', id)
+  check(r)
+  return !!r.count
 }
 
 // PostgREST отдаёт не больше 1000 строк за запрос.
@@ -44,9 +49,8 @@ export const cloudRepo: Repo = {
     return s && { open: s.open, battery: { version: s.id, fields: s.fields, tests: s.tests } }
   },
   async config(): Promise<Config> {
-    const rows = await surveys()
-    const tests = check(await db().from('tests').select('definition').order('code')) as { definition: Test }[]
-    return { tests: tests.map(t => t.definition), surveys: rows.map(toSurvey) }
+    const [rows, tests] = await Promise.all([surveys(), library()])
+    return { tests, surveys: rows.map(toSurvey) }
   },
   async list() {
     const batteries = new Map<string, Battery>((await surveys()).map(r => [r.id, toSurvey(r).battery!]))
@@ -82,8 +86,15 @@ export const cloudRepo: Repo = {
     return n
   },
   async saveTest(t) {
-    await mustBeFree(t.code)
+    const using = (await surveys()).filter(x => x.definition.tests.some(y => y.code === t.code))
+    // База тоже не даст изменить такой тест, см. supabase/migrations/0002_edit_surveys.sql.
+    for (const s of using) if (await answered(s.id)) throw new Error('Тест входит в опрос с ответами, его нельзя изменить')
     check(await db().from('tests').upsert({ code: t.code, definition: t }))
+    for (const s of using) {
+      const definition = { ...s.definition, tests: s.definition.tests.map(x => (x.code === t.code ? t : x)) }
+      check(await db().from('surveys').update({ definition }).eq('id', s.id))
+    }
+    return using.map(s => s.title)
   },
   async removeTest(code) {
     check(await db().from('tests').delete().eq('code', code))
@@ -98,6 +109,17 @@ export const cloudRepo: Repo = {
       if (!r.error) return toSurvey({ id, title, definition, is_open: true })
       if (r.error.code !== '23505' || attempt > 3) check(r)
     }
+  },
+  async updateSurvey(id, title, codes) {
+    const s = (await surveys()).find(x => x.id === id)
+    if (!s) throw new Error('Опрос не найден')
+    const change: { title: string; definition?: SurveyRow['definition'] } = { title }
+    if (s.definition.tests.map(t => t.code).join() !== codes.join()) {
+      if (await answered(id)) throw new Error('В опросе уже есть ответы, его тесты не меняются')
+      const tests = await library()
+      change.definition = { ...s.definition, tests: codes.map(c => tests.find(t => t.code === c) ?? s.definition.tests.find(t => t.code === c)!) }
+    }
+    check(await db().from('surveys').update(change).eq('id', id))
   },
   async setOpen(id, open) { check(await db().from('surveys').update({ is_open: open }).eq('id', id)) },
   async removeSurvey(id) {

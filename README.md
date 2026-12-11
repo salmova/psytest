@@ -54,17 +54,20 @@ npm run build   # рабочая сборка с базой из .env.production
 
 - Испытуемый не читает таблицы. Ему доступны две функции: `respondent_survey` отдаёт вопросы без ключа и норм, `submit_response` принимает ответы, только если отвечено на каждый вопрос допустимым значением.
 - Баллы в базе не хранятся. Кабинет считает их из ответов по снимку теста, сохранённому в опросе, поэтому подделать результат нельзя.
+- Тест и состав тестов опроса меняются, только пока по ним нет ответов: это проверяет и кабинет, и база. Правка теста сразу попадает во все опросы, где он есть.
 - Кабинет открывается только учётным записям из таблицы `researchers`.
 
 ### Первоначальная настройка
 
-1. SQL Editor → New query: вставить `supabase/migrations/0001_init.sql`, затем `supabase/seed.sql`, выполнить.
+1. SQL Editor → New query: вставить по очереди файлы из `supabase/migrations/` (`0001_init.sql`, `0002_edit_surveys.sql`), затем `supabase/seed.sql`, выполнить.
 2. Authentication → Users → Add user → Create new user: почта и пароль исследователя, отметить Auto Confirm User.
 3. В SQL Editor выдать доступ к кабинету:
    ```sql
    insert into public.researchers (user_id) select id from auth.users where email = 'почта@исследователя';
    ```
 4. Authentication → Sign In / Providers: выключить Allow new users to sign up. Новые исследователи добавляются только шагами 2–3.
+
+Новая миграция в уже работающем проекте: SQL Editor → New query, вставить файл из `supabase/migrations/` и выполнить, либо `supabase db push`.
 
 Пароль меняется там же, в Authentication → Users. Отзыв доступа: `delete from public.researchers where user_id = (select id from auth.users where email = '…');`.
 

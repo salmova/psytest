@@ -3,7 +3,8 @@ import { computed, nextTick, ref } from 'vue'
 import { blankScale, fromForm, presets, type TestForm } from '../lib/testForm'
 import type { Test } from '../lib/types'
 
-const props = defineProps<{ taken: string[] }>()
+// lockCode: тест уже входит в опрос, по его коду названы столбцы с ответами.
+const props = defineProps<{ taken: string[]; lockCode?: boolean }>()
 const form = defineModel<TestForm>({ required: true })
 const emit = defineEmits<{ save: [test: Test]; cancel: [] }>()
 
@@ -41,8 +42,9 @@ function preset(e: Event) {
       </div>
       <div class="field" :data-bad="err('code') ? '' : undefined">
         <label for="ed-code">Код для столбцов Excel</label>
-        <input id="ed-code" v-model="form.code" class="short" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required :aria-invalid="!!err('code')" aria-describedby="h-ed-code e-ed-code">
-        <p id="h-ed-code" class="hint">Например, {{ parsed.test.code || 'T1' }}_{{ '1'.padStart(String(parsed.test.items.length || 10).length, '0') }} – ответ на первый вопрос.</p>
+        <input id="ed-code" v-model="form.code" class="short" maxlength="8" :readonly="lockCode" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required :aria-invalid="!!err('code')" aria-describedby="h-ed-code e-ed-code">
+        <p v-if="lockCode" id="h-ed-code" class="hint">Не меняется: тест уже входит в опрос, по коду названы столбцы с ответами.</p>
+        <p v-else id="h-ed-code" class="hint">Например, {{ parsed.test.code || 'T1' }}_{{ '1'.padStart(String(parsed.test.items.length || 10).length, '0') }} – ответ на первый вопрос.</p>
         <p id="e-ed-code" class="err" role="alert">{{ err('code') }}</p>
       </div>
     </div>

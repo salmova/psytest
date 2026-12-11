@@ -27,7 +27,8 @@ import Toasts from './Toasts.vue'
 const PAGE = 20
 const rows = ref<ResponseRow[]>([])
 const config = ref<Config>()
-const tabs = [['data', 'Ответы'], ['charts', 'Графики'], ['surveys', 'Опросы и ссылки'], ['tests', 'Тесты']] as const
+// Третье значение – короткое название для телефона.
+const tabs = [['data', 'Ответы', ''], ['charts', 'Графики', ''], ['surveys', 'Опросы и ссылки', 'Опросы'], ['tests', 'Тесты', '']] as const
 const f = reactive({ q: '', wave: '', sex: '', edu: '', from: '', to: '' })
 const sort = reactive({ key: 'date', dir: -1 })
 const pageNo = ref(0)
@@ -205,11 +206,15 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
           <button type="button" :disabled="!filtered.length" @click="download('xlsx')">Скачать Excel</button>
           <button type="button" class="ghost" :disabled="!filtered.length" @click="download('csv')">CSV</button>
         </template>
-        <button v-if="cloud" type="button" class="link" @click="auth.signOut()">Выйти</button>
       </div>
+      <!-- Значок и слово; на телефоне остаётся только значок справа от заголовка. -->
+      <button v-if="cloud" type="button" class="link out" aria-label="Выйти" title="Выйти" @click="auth.signOut()">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg>
+        <span>Выйти</span>
+      </button>
     </header>
     <div class="tabs" role="group" aria-label="Раздел">
-      <button v-for="[k, title] in tabs" :key="k" type="button" :aria-pressed="tab === k" @click="tab = k">{{ title }}</button>
+      <button v-for="[k, title, short] in tabs" :key="k" type="button" :aria-pressed="tab === k" @click="tab = k"><template v-if="short"><span class="wide-only">{{ title }}</span><span class="narrow-only">{{ short }}</span></template><template v-else>{{ title }}</template></button>
     </div>
 
     <template v-if="config">
@@ -252,7 +257,7 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
     <Analytics v-else-if="tab === 'charts'" :key="battery.version" :battery="battery" :rows="filtered" :wave-chosen="!!f.wave" />
 
     <Surveys v-else-if="tab === 'surveys'" :config="config" :rows="rows" @changed="changed" @results="results" />
-    <Tests v-else :config="config" @changed="changed" />
+    <Tests v-else :config="config" :rows="rows" @changed="changed" />
     </template>
 
     <dialog ref="dialog" aria-labelledby="d-title" @close="open = undefined">

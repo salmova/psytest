@@ -21,6 +21,10 @@ a.button{color:var(--onmain)}
 textarea{resize:vertical;line-height:1.5}
 button:hover,.button:hover{filter:brightness(1.1)}
 button:disabled{opacity:.45;cursor:default}
+button[aria-disabled=true]{opacity:.45;cursor:not-allowed;filter:none}
+.why span{padding:2px 6px;margin:0 -6px;border-radius:4px;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color .2s,color .2s}
+article:has(button[aria-disabled=true]:is(:hover,:focus)) .why span{background:var(--pick);color:var(--ink)}
+@media(prefers-reduced-motion:reduce){.why span{transition:none}}
 button.ghost{background:none;color:var(--main)}
 button.red{background:var(--red);border-color:var(--red);color:var(--bg)}
 button.link{min-height:0;padding:2px 0;border:0;background:none;color:var(--main);text-decoration:underline;text-underline-offset:3px}
@@ -89,10 +93,18 @@ progress::-moz-progress-bar{background:var(--honey)}
 /* Снизу место под плавающую плашку отмеченных прохождений, чтобы она не закрывала последние строки. */
 .admin{min-height:100vh;min-height:100dvh;padding:28px max(16px,3vw,(100% - 1280px) / 2) 112px;background:var(--bg)}
 .admin header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-bottom:16px}
-.admin h1{font-size:32px;margin:0}
+.admin h1{font-size:32px;margin:0 auto 0 0}
+.admin>header .actions:empty{display:none}
+/* Высота кнопок «Скачать Excel»: без них на других вкладках шапка не прыгает. */
+.admin>header{min-height:44px}
+.admin>header .actions button{line-height:24px}
+button.out{display:inline-flex;align-items:center;gap:6px}
+.out svg{flex:none;width:20px;height:20px}
 .tabs{display:flex;flex-wrap:wrap;gap:0 24px;margin-bottom:28px;border-bottom:1px solid var(--line)}
 .tabs button{padding:8px 0;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--soft)}
 .tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--main)}
+.narrow-only{display:none}
+.nowrap{white-space:nowrap}
 .filters{display:grid;grid-template-columns:1.2fr .7fr 1fr 1.5fr .8fr .8fr;gap:12px;margin-bottom:16px;padding:16px;border-radius:8px;background:var(--field);font-size:15px}
 .filters label{display:flex;flex-direction:column;justify-content:end;gap:4px}
 .filters .all{grid-column:1/-1}
@@ -214,7 +226,8 @@ dialog.sheet{width:min(600px,calc(100vw - 24px));padding:0;border-radius:16px;bo
 dialog.sheet.wide{width:min(980px,calc(100vw - 24px))}
 .sheet>header{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 16px 16px 24px;border-bottom:1px solid var(--line);background:var(--bg)}
 .sheet>header h2{margin:0}
-.sheet-body{padding:24px 24px 0}
+.sheet-body{padding:16px 24px 0}
+.sheet-body>.note{margin:0 0 20px}
 .sheet form>.actions{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;gap:12px;margin:24px -24px 0;padding:16px 24px;border-top:1px solid var(--line);background:var(--bg)}
 .sheet .close,.toast .close{min-height:36px;min-width:36px;padding:0;border:0;background:none;color:inherit;font-size:24px;line-height:1;opacity:.75}
 .sheet .close:hover,.toast .close:hover{opacity:1}
@@ -233,6 +246,21 @@ dialog.ask{width:min(460px,calc(100vw - 24px));padding:0;border-radius:16px;box-
   .opts{grid-template-columns:minmax(0,1fr)}
   .opts[style*="--n: 2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
   .admin h1{font-size:28px}
+  /* Вкладки в одну строку: короткие названия и меньше промежутки. Если не влезут, строка прокручивается. */
+  .tabs{flex-wrap:nowrap;gap:0 20px;overflow-x:auto;scrollbar-width:none}
+  .tabs button{flex:none}
+  .wide-only{display:none}
+  .narrow-only{display:inline}
+  /* Заголовок и значок выхода в одной строке, кнопки скачивания ниже. */
+  .admin>header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+  .admin>header .actions{order:2;grid-column:1/-1}
+  /* Графики: заголовок на своей строке, список под ним во всю ширину. */
+  .charts header{flex-flow:column nowrap;align-items:stretch}
+  .charts header select{flex:1 1 0;width:auto}
+  button.out{display:grid;place-items:center;min-width:44px;min-height:44px;margin:-4px -10px 0 0;border-radius:8px;text-decoration:none}
+  button.out:hover{background:var(--field)}
+  .out svg{width:24px;height:24px}
+  .out span{display:none}
   th,td{padding:8px}
   .hist small{font-size:13px}
 }

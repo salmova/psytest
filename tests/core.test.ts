@@ -154,7 +154,7 @@ test('форма теста: ошибки не проходят', () => {
   assert.deepEqual(parseKey('8-5').bad, ['8-5'])
 })
 
-test('опросы: замеры считаются отдельно, тест в опросе защищён от изменений', async () => {
+test('опросы: замеры считаются отдельно, опрос с ответами защищён от изменений', async () => {
   const rows = seedRows(), [first, second] = config.surveys
   const person = rows.find(r => r.survey === second!.id)!
   assert.ok(rows.some(r => r.survey === first!.id && r.participant === person.participant))
@@ -163,10 +163,19 @@ test('опросы: замеры считаются отдельно, тест �
 
   const t = fromForm({ ...toForm(demoTests[1]!), code: 'NEW' }, []).test
   await repo.saveTest(t)
-  const s = await repo.addSurvey('Новый', ['NEW', 'A'])
-  await assert.rejects(repo.saveTest(t), /уже входит/)
+  const s = await repo.addSurvey('Новый', ['A'])
+  // Пока ответов нет, меняются и состав опроса, и тесты в нём.
+  await repo.updateSurvey(s.id, 'Новый', ['NEW', 'A'])
+  assert.deepEqual(await repo.saveTest({ ...t, title: 'Правка до ответов' }), ['Новый'])
+  assert.equal((await repo.survey(s.id))!.battery.tests[0]!.title, 'Правка до ответов')
   await repo.submit(s.id, { ...person, answers: { NEW: all(t, 1), A: all(A, 5) } })
   await assert.rejects(repo.removeSurvey(s.id), /есть ответы/)
+  // После ответов не меняются ни тест, ни состав опроса, только название.
+  await assert.rejects(repo.saveTest({ ...t, title: 'Правка после ответов' }), /с ответами/)
+  assert.equal((await repo.survey(s.id))!.battery.tests[0]!.title, 'Правка до ответов')
+  await assert.rejects(repo.updateSurvey(s.id, 'Новый', ['A']), /есть ответы/)
+  await repo.updateSurvey(s.id, 'Переименован', ['NEW', 'A'])
+  assert.equal((await repo.config()).surveys.find(x => x.id === s.id)!.title, 'Переименован')
   await repo.reset()
   assert.equal((await repo.list()).filter(r => r.survey === s.id).length, 1)
   assert.ok((await repo.config()).tests.some(x => x.code === 'NEW'))

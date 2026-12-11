@@ -14,16 +14,24 @@ export interface Repo {
   submit(survey: string, s: Submission): Promise<ResponseRow>
   /** Удаляет прохождения по номерам, возвращает, сколько удалено. */
   remove(ids: string[]): Promise<number>
-  /** Вопросы и ключ меняются, только пока теста нет ни в одном опросе: иначе собранные ответы потеряют смысл. */
-  saveTest(t: Test): Promise<void>
+  /**
+   * Сохраняет тест и возвращает названия опросов, куда сразу попала новая версия.
+   * Тест из опроса с ответами не меняется: ответы считаются по тем вопросам и ключу, на которые отвечали.
+   */
+  saveTest(t: Test): Promise<string[]>
   /** Убирает тест из списка. Опросы с ним работают дальше: у каждого своя копия теста. */
   removeTest(code: string): Promise<void>
   addSurvey(title: string, tests: string[]): Promise<Survey>
+  /** Название меняется всегда, состав тестов – только пока в опросе нет ответов. */
+  updateSurvey(id: string, title: string, tests: string[]): Promise<void>
   setOpen(id: string, open: boolean): Promise<void>
   removeSurvey(id: string): Promise<void>
   /** Возвращает демо-ответы, не трогая добавленные тесты и опросы. */
   reset(): Promise<void>
 }
+
+export const ANSWERED = 'В опросе уже есть ответы, его тесты не меняются'
+export const TEST_ANSWERED = 'Тест входит в опрос с ответами, его нельзя изменить'
 
 interface State extends Config { rows: ResponseRow[] }
 
@@ -108,9 +116,6 @@ function save(change: Partial<State>) {
   try { localStorage.setItem(KEY, JSON.stringify(memory)) } catch { /* см. выше */ }
 }
 
-const used = (code: string) => load().surveys.some(s => s.tests.includes(code))
-const mustBeFree = (code: string) => { if (used(code)) throw new Error(`Тест ${code} уже входит в опрос`) }
-
 export const repo: Repo = {
   async survey(id) {
     const c = load()
@@ -133,9 +138,15 @@ export const repo: Repo = {
     return rows.length - keep.length
   },
   async saveTest(t) {
-    mustBeFree(t.code)
-    const { tests } = load()
-    save({ tests: tests.some(x => x.code === t.code) ? tests.map(x => (x.code === t.code ? t : x)) : [...tests, t] })
+    const c = load(), answered = new Set(c.rows.map(r => r.survey))
+    const using = c.surveys.filter(s => s.tests.includes(t.code))
+    if (using.some(s => answered.has(s.id))) throw new Error(TEST_ANSWERED)
+    // Опросы без копии берут тест из списка, с копией – получают новую версию в неё.
+    const surveys = c.surveys.map(s => (s.battery && s.tests.includes(t.code)
+      ? { ...s, battery: { ...s.battery, tests: s.battery.tests.map(x => (x.code === t.code ? t : x)) } }
+      : s))
+    save({ surveys, tests: c.tests.some(x => x.code === t.code) ? c.tests.map(x => (x.code === t.code ? t : x)) : [...c.tests, t] })
+    return using.map(s => s.title)
   },
   async removeTest(code) {
     // Опросы демо ссылаются на тесты из списка, поэтому перед удалением сохраняем им копию.
@@ -149,6 +160,15 @@ export const repo: Repo = {
     const s: Survey = { id: newCode().toLowerCase(), title, tests: [...tests], open: true }
     save({ surveys: [...load().surveys, s] })
     return s
+  },
+  async updateSurvey(id, title, tests) {
+    const c = load(), s = c.surveys.find(x => x.id === id)
+    if (!s) throw new Error('Опрос не найден')
+    const same = s.tests.join() === tests.join()
+    if (!same && c.rows.some(r => r.survey === id)) throw new Error(ANSWERED)
+    const next: Survey = { ...s, title, tests: [...tests] }
+    if (!same && s.battery) next.battery = { ...s.battery, tests: tests.map(code => c.tests.find(t => t.code === code) ?? s.battery!.tests.find(t => t.code === code)!) }
+    save({ surveys: c.surveys.map(x => (x.id === id ? next : x)) })
   },
   async setOpen(id, open) { save({ surveys: load().surveys.map(s => (s.id === id ? { ...s, open } : s)) }) },
   async removeSurvey(id) {

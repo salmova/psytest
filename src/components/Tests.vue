@@ -19,17 +19,27 @@ import { confirm } from '../lib/confirm'
 import { calm, grow, shrink } from '../lib/motion'
 import { repo } from '../lib/store'
 import { blankForm, freeCode, toForm } from '../lib/testForm'
-import type { Config, Scale, Test } from '../lib/types'
+import type { Config, ResponseRow, Scale, Test } from '../lib/types'
 import Sheet from './Sheet.vue'
 import TestEditor from './TestEditor.vue'
 
-const props = defineProps<{ config: Config }>()
+const props = defineProps<{ config: Config; rows: ResponseRow[] }>()
 const emit = defineEmits<{ changed: [message: string] }>()
 
 // Код удалённого теста остаётся занят, пока тест с ним есть в опросе.
 const codes = computed(() => [...new Set([...props.config.tests, ...props.config.surveys.flatMap(s => s.battery?.tests ?? [])].map(t => t.code))])
 const surveysWith = (t: Test) => props.config.surveys.filter(s => s.tests.includes(t.code))
 const used = (t: Test) => surveysWith(t).length > 0
+const titles = (list: string[]) => list.map(s => `«${s}»`).join(', ')
+const answered = computed(() => new Set(props.rows.map(r => r.survey)))
+/** Опросы с ответами, куда входит тест: пока они есть, тест не меняется. */
+const blocking = (t: Test) => surveysWith(t).filter(s => answered.value.has(s.id))
+/** Опросы, куда сразу попадёт правка изменяемого теста. */
+const reach = computed(() => {
+  const t = props.config.tests.find(x => x.code === source.value)
+  return t ? surveysWith(t).map(s => s.title) : []
+})
+const plural = (n: number, one: string, many: string) => (n > 1 ? many : one)
 
 function edit(f: TestForm, code = '') {
   form.value = f
@@ -43,12 +53,14 @@ async function close() {
 const copy = (t: Test) => edit({ ...toForm(t), code: freeCode(codes.value), title: t.title + ', копия' })
 
 async function save(t: Test) {
-  await repo.saveTest(t)
+  const updated = await repo.saveTest(t)
   // Код могли изменить: старую запись убираем, только когда новая уже сохранена.
   if (source.value && source.value !== t.code) await repo.removeTest(source.value)
   form.value = undefined
   fresh.value = t.code
-  emit('changed', `Тест «${t.title}» сохранён. Проверьте его в предпросмотре, затем создайте ссылку в разделе «Опросы и ссылки».`)
+  emit('changed', `Тест «${t.title}» сохранён. ` + (updated.length
+    ? `Новая версия уже в ${plural(updated.length, 'опросе', 'опросах')} ${titles(updated)}.`
+    : 'Проверьте его в предпросмотре, затем добавьте в опрос в разделе «Опросы и ссылки».'))
 }
 // Кабинет перечитывает список после сохранения: тогда новый тест раскрывается, и мы плавно прокручиваем к нему.
 watch(() => props.config, async () => {
@@ -89,11 +101,12 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
       <p>Вопросов: {{ t.items.length }}, шкал: {{ t.scales.length }}. Ответы: {{ t.options.map(o => `${o.value} = ${o.label}`).join('; ') }}.</p>
       <div class="actions">
         <a class="button" :href="'#preview/' + t.code" :aria-label="'Предпросмотр: ' + t.title">Предпросмотр</a>
-        <button v-if="!used(t)" type="button" class="ghost" :aria-label="'Изменить: ' + t.title" @click="edit(toForm(t), t.code)">Изменить</button>
+        <button type="button" class="ghost" :aria-disabled="blocking(t).length ? 'true' : undefined" :aria-label="'Изменить: ' + t.title" :aria-describedby="used(t) ? 'use-' + t.code : undefined" @click="blocking(t).length || edit(toForm(t), t.code)">Изменить</button>
         <button type="button" class="ghost" :aria-label="'Создать копию: ' + t.title" @click="copy(t)">Создать копию</button>
         <button type="button" class="ghost" :aria-label="'Удалить: ' + t.title" @click="remove(t)">Удалить</button>
       </div>
-      <p v-if="used(t)" class="hint">Тест уже входит в опрос, поэтому его вопросы и ключ не меняются. Для новой версии сделайте копию.</p>
+      <p v-if="blocking(t).length" :id="'use-' + t.code" class="hint why"><span>По {{ plural(blocking(t).length, 'опросу', 'опросам') }} {{ titles(blocking(t).map(s => s.title)) }} уже есть ответы, поэтому тест не меняется. Для новой версии создайте копию.</span></p>
+      <p v-else-if="used(t)" :id="'use-' + t.code" class="hint">Входит в {{ plural(surveysWith(t).length, 'опрос', 'опросы') }} {{ titles(surveysWith(t).map(s => s.title)) }}, ответов там пока нет.</p>
       <details>
         <summary>Ключ и нормы</summary>
         <div class="table" tabindex="0" role="region" :aria-label="'Ключ: ' + t.title">
@@ -113,7 +126,8 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
 
     <!-- Черновик хранится вне компонента, поэтому окно откроется снова, если вернуться на вкладку, не закрыв его. -->
     <Sheet :open="!!form" :title="source ? 'Изменить тест' : 'Новый тест'" wide @dismiss="close">
-      <TestEditor v-if="form" v-model="form" :taken="codes.filter(c => c !== source)" @save="save" @cancel="close" />
+      <p v-if="reach.length" class="note" role="note">Изменения сразу попадут в {{ plural(reach.length, 'опрос', 'опросы') }} {{ titles(reach) }}.</p>
+      <TestEditor v-if="form" v-model="form" :taken="codes.filter(c => c !== source)" :lock-code="reach.length > 0" @save="save" @cancel="close" />
     </Sheet>
   </section>
 </template>

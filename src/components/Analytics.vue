@@ -62,7 +62,7 @@ const table = computed(() => scales.map(({ test, scale, key }) => {
     <template v-else>
       <section>
         <header>
-          <h2>Средний профиль по группам, Т-баллы</h2>
+          <h2>Средний профиль по группам, <span class="nowrap">Т-баллы</span></h2>
           <label>Сравнить<select id="g-by" v-model="group"><option v-for="(g, k) in groupings" :key="k" :value="k">{{ g.title }}</option></select></label>
         </header>
         <p v-if="!groups.length" class="empty">{{ group === 'wave' ? 'Среди выбранных нет людей, прошедших оба замера.' : 'Нет данных для сравнения.' }}</p>

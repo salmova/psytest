@@ -1,6 +1,7 @@
 import { ammon } from './ammon.ts'
 import { batteryOf } from './battery.ts'
 import { demoTests } from './demoTests.ts'
+import kuhnJson from '../../supabase/library/KUHN.json' with { type: 'json' }
 import { newCode } from './participant.ts'
 import { bounds, scoreAll } from './scoring.ts'
 import type { Answers, Config, PublicSurvey, ResponseRow, Submission, Survey, Test } from './types.ts'
@@ -35,12 +36,20 @@ export const TEST_ANSWERED = 'Тест входит в опрос с ответ�
 
 interface State extends Config { rows: ResponseRow[] }
 
-export const KEY = 'psytest.state.2'
+const kuhn = kuhnJson as Test
+
+export const KEY = 'psytest.state.3'
 
 // В адресе нет названия методики: испытуемый не должен узнать его заранее.
 const ammonSurvey: Survey = { id: 'k7m4qx', title: 'Тест Аммона', tests: [ammon.code], open: true }
 const demoSurvey: Survey = { id: 'p3w9tc', title: 'Два коротких теста подряд (пример)', tests: demoTests.map(t => t.code), open: true }
-export const seedConfig = (): Config => structuredClone({ tests: [ammon, ...demoTests], surveys: [ammonSurvey, demoSurvey] })
+const kuhnSurvey: Survey = { id: 'r5kh2n', title: 'Кто я? (пример)', tests: [kuhn.code], open: true }
+export const seedConfig = (): Config => structuredClone({ tests: [ammon, ...demoTests, kuhn], surveys: [ammonSurvey, demoSurvey, kuhnSurvey] })
+
+// Вымышленные ответы на вопрос «Кто я?» для демонстрации свободных ответов.
+const selfWords = ['студентка', 'дочь', 'подруга', 'человек', 'люблю читать', 'иногда ленивая', 'будущий психолог', 'сладкоежка',
+  'добрый', 'упрямый', 'оптимист', 'меломан', 'хорошо плаваю', 'устала', 'мечтатель', 'сестра', 'сын', 'специалист',
+  'любитель природы', 'домосед', 'не знаю, кто я', 'хозяин кота', 'спортсмен', 'хочу создать семью', 'бываю вспыльчивым']
 
 export function addRow(c: Config, survey: string, rows: ResponseRow[], s: Submission, id: string): ResponseRow {
   const found = c.surveys.find(x => x.id === survey)
@@ -96,6 +105,14 @@ export function seedRows(): ResponseRow[] {
     if (k % 4 === 0) push(ammonSurvey, code, age, fields, ammonAnswers({ ...kinds, Конструктивная: health + 0.6, Дефицитарная: kinds.Дефицитарная - 0.6 }), 1080, at + 21 * 86400e3)
     // Часть людей прошла и второй опрос с тем же кодом участника.
     if (k % 2) push(demoSurvey, code, age, fields, demoAnswers(), 110, at + 2 * 86400e3)
+  }
+  for (let k = 0; k < 16; k++) {
+    const age = Math.round(18 + rnd() ** 1.6 * 40)
+    const fields = { SEX: rnd() < 0.4 ? 1 : 2, EDU: rnd() < 0.5 ? 2 : 3, FAM: age < 25 ? 1 : 1 + Math.floor(rnd() * 3) }
+    const words = [...selfWords].sort(() => rnd() - 0.5).slice(0, 6 + Math.floor(rnd() * 14))
+    const marks = ['+', '+', '+', '–', '±', '?']
+    const list = words.map(text => ({ text, rate: marks[Math.floor(rnd() * marks.length)]! }))
+    push(kuhnSurvey, newCode(rnd), age, fields, { [kuhn.code]: { 1: list } }, 600, start + k * 30 * 3600e3)
   }
   return rows.sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
 }

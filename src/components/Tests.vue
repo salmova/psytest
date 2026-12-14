@@ -17,6 +17,7 @@ import { computed, nextTick, watch } from 'vue'
 import { scaleName } from '../lib/export'
 import { confirm } from '../lib/confirm'
 import { calm, grow, shrink } from '../lib/motion'
+import { hasOpen, kindOf } from '../lib/scoring'
 import { repo } from '../lib/store'
 import { blankForm, freeCode, toForm } from '../lib/testForm'
 import type { Config, ResponseRow, Scale, Test } from '../lib/types'
@@ -40,6 +41,7 @@ const reach = computed(() => {
   return t ? surveysWith(t).map(s => s.title) : []
 })
 const plural = (n: number, one: string, many: string) => (n > 1 ? many : one)
+const loaded = computed(() => (props.config.tests.length ? `Тестов загружено: ${props.config.tests.length}.` : 'Тестов пока нет.'))
 
 function edit(f: TestForm, code = '') {
   form.value = f
@@ -50,7 +52,14 @@ async function close() {
   const dirty = JSON.stringify(form.value) !== initial.value
   if (!dirty || await confirm({ title: 'Закрыть без сохранения?', text: 'Введённое в форму не сохранится.', ok: 'Закрыть без сохранения', cancel: 'Продолжить' })) form.value = undefined
 }
-const copy = (t: Test) => edit({ ...toForm(t), code: freeCode(codes.value), title: t.title + ', копия' })
+async function copy(t: Test) {
+  const code = freeCode(codes.value), title = t.title + ', копия'
+  if (!hasOpen(t)) return edit({ ...toForm(t), code, title })
+  // Тест со свободными ответами редактор пока не открывает: копию сохраняем сразу.
+  await repo.saveTest({ ...(JSON.parse(JSON.stringify(t)) as Test), code, title })
+  fresh.value = code
+  emit('changed', `Создана копия «${title}» с кодом ${code}.`)
+}
 
 async function save(t: Test) {
   const updated = await repo.saveTest(t)
@@ -85,27 +94,38 @@ async function remove(t: Test) {
 }
 
 const num = (v?: number) => v?.toLocaleString('ru') ?? '–'
-const keyText = (s: Scale) => s.items.map(i => i.n + (i.reverse ? ' (обр.)' : '') + (i.weight ? ` ×${i.weight}` : '')).join(', ')
+const keyText = (s: Scale) => s.count
+  ? `Число записей в вопросе ${s.count.n}${s.count.rate === undefined ? '' : ` с оценкой «${s.count.rate}»`}`
+  : s.items.map(i => i.n + (i.reverse ? ' (обр.)' : '') + (i.weight ? ` ×${i.weight}` : '')).join(', ')
+/** Что отвечает испытуемый: общие варианты или виды вопросов. */
+function answersText(t: Test) {
+  if (!hasOpen(t)) return 'Ответы: ' + t.options.map(o => `${o.value} = ${o.label}`).join('; ')
+  const kinds = t.items.map(i => kindOf(i) === 'list'
+    ? `список ответов${i.list!.rate ? ' с оценкой ' + i.list!.rate.options.map(o => `«${o.value}»`).join(', ') : ''}`
+    : kindOf(i) === 'text' ? 'ответ своими словами' : 'выбор варианта')
+  return 'Вопросы: ' + [...new Set(kinds)].join('; ')
+}
 const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => i.n === n)).map(s => s.short).join(', ')
 </script>
 
 <template>
   <section class="keys">
     <div class="head">
-      <p>Вопросы, ключ и нормы каждого теста. Чтобы дать тест испытуемым, добавьте его в опрос в разделе «Опросы и ссылки».</p>
+      <p>{{ loaded }} Вопросы, ключ и нормы каждого теста. Чтобы дать тест испытуемым, добавьте его в опрос в разделе «Опросы и ссылки».</p>
       <button type="button" @click="edit(blankForm(codes))">Добавить тест</button>
     </div>
     <TransitionGroup :css="false" @enter="grow" @leave="shrink">
-    <article v-for="t in config.tests" :id="'test-' + t.code" :key="t.code">
-      <h2>{{ t.title }}</h2>
-      <p>Вопросов: {{ t.items.length }}, шкал: {{ t.scales.length }}. Ответы: {{ t.options.map(o => `${o.value} = ${o.label}`).join('; ') }}.</p>
+    <article v-for="(t, k) in config.tests" :id="'test-' + t.code" :key="t.code">
+      <h2><span class="idx">{{ k + 1 }}.</span> {{ t.title }}</h2>
+      <p>Вопросов: {{ t.items.length }}, шкал: {{ t.scales.length }}. {{ answersText(t) }}.</p>
       <div class="actions">
         <a class="button" :href="'#preview/' + t.code" :aria-label="'Предпросмотр: ' + t.title">Предпросмотр</a>
-        <button type="button" class="ghost" :aria-disabled="blocking(t).length ? 'true' : undefined" :aria-label="'Изменить: ' + t.title" :aria-describedby="used(t) ? 'use-' + t.code : undefined" @click="blocking(t).length || edit(toForm(t), t.code)">Изменить</button>
+        <button type="button" class="ghost" :aria-disabled="blocking(t).length || hasOpen(t) ? 'true' : undefined" :aria-label="'Изменить: ' + t.title" :aria-describedby="used(t) || hasOpen(t) ? 'use-' + t.code : undefined" @click="blocking(t).length || hasOpen(t) || edit(toForm(t), t.code)">Изменить</button>
         <button type="button" class="ghost" :aria-label="'Создать копию: ' + t.title" @click="copy(t)">Создать копию</button>
         <button type="button" class="ghost" :aria-label="'Удалить: ' + t.title" @click="remove(t)">Удалить</button>
       </div>
       <p v-if="blocking(t).length" :id="'use-' + t.code" class="hint why"><span>По {{ plural(blocking(t).length, 'опросу', 'опросам') }} {{ titles(blocking(t).map(s => s.title)) }} уже есть ответы, поэтому тест не меняется. Для новой версии создайте копию.</span></p>
+      <p v-else-if="hasOpen(t)" :id="'use-' + t.code" class="hint why"><span>В тесте есть ответы своими словами: в кабинете такой тест пока не редактируется, только в файле библиотеки.</span></p>
       <p v-else-if="used(t)" :id="'use-' + t.code" class="hint">Входит в {{ plural(surveysWith(t).length, 'опрос', 'опросы') }} {{ titles(surveysWith(t).map(s => s.title)) }}, ответов там пока нет.</p>
       <details>
         <summary>Ключ и нормы</summary>
@@ -118,7 +138,7 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
             </tbody>
           </table>
         </div>
-        <p class="hint">Т = 50 + 10 · (X − M) / SD.</p>
+        <p v-if="t.scales.some(x => x.norm)" class="hint">Т = 50 + 10 · (X − M) / SD.</p>
       </details>
       <details><summary>Тексты всех вопросов</summary><ol><li v-for="i in t.items" :key="i.n">{{ i.text }} <b>{{ scalesOf(t, i.n) }}</b></li></ol></details>
     </article>

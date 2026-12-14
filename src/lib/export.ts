@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate'
-import { itemScore } from './scoring.ts'
+import { entriesOf, itemScore, kindOf, optionsOf } from './scoring.ts'
 import type { Battery, ResponseRow, Scale } from './types.ts'
 
 export const scaleName = (s: Scale) => (s.kind ? `${s.title}, ${s.kind.toLowerCase()}` : s.title)
@@ -29,7 +29,10 @@ export function columns(b: Battery): Column[] {
   for (const t of b.tests) {
     for (const i of t.items) {
       const name = `${t.code}_${String(i.n).padStart(String(t.items.length).length, '0')}`
-      add('Ответы', name, `${i.text} (${coding(t.options)})`, r => r.answers[t.code]![i.n]!)
+      const kind = kindOf(i), a = (r: ResponseRow) => r.answers[t.code]![i.n]
+      if (kind === 'choice') add('Ответы', name, `${i.text} (${coding(optionsOf(t, i))})`, r => a(r) as number)
+      else if (kind === 'text') add('Ответы', name, `${i.text} (свободный ответ)`, r => a(r) as string)
+      else add('Ответы', `${name}_N`, `${i.text}: число записей; сами записи – на листе «Открытые ответы»`, r => entriesOf(a(r)).length)
       const rev = t.scales.flatMap(s => s.items).find(x => x.n === i.n && x.reverse)
       if (rev) add('Ответы', `${name}_R`, `Пункт ${name} после инверсии`, r => itemScore(t, rev, r.answers[t.code]![i.n]!))
     }
@@ -64,6 +67,18 @@ export function wideTable(b: Battery, rows: ResponseRow[]): Cell[][] {
     })]),
   ]
 }
+
+/** Свободные ответы: одна строка = одна запись списка или один текстовый ответ. */
+export function openTable(b: Battery, rows: ResponseRow[]): Cell[][] {
+  const out: Cell[][] = [['ID', 'WAVE', 'DATE', 'SURVEY', 'TEST', 'ITEM', 'POS', 'TEXT', 'RATE']]
+  for (const r of rows) for (const t of b.tests) for (const i of t.items) {
+    const a = r.answers[t.code]?.[i.n], head = [r.participant, r.wave, stamp(r.finishedAt), r.survey, t.code, i.n]
+    if (kindOf(i) === 'text') out.push([...head, 1, a as string, null])
+    else if (kindOf(i) === 'list') entriesOf(a).forEach((e, k) => out.push([...head, k + 1, e.text, e.rate ?? null]))
+  }
+  return out
+}
+const hasOpenItems = (b: Battery) => b.tests.some(t => t.items.some(i => kindOf(i) !== 'choice'))
 
 const codebook = (b: Battery): Cell[][] => [['Столбец', 'Блок', 'Описание'], ...columns(b).map(c => [c.name, c.block, c.label])]
 
@@ -107,5 +122,6 @@ export function toXlsx(sheets: { name: string; table: Cell[][]; widths?: number[
 export const workbook = (b: Battery, rows: ResponseRow[]) => toXlsx([
   { name: 'Респонденты', table: wideTable(b, rows) },
   { name: 'Замеры', table: longTable(b, rows) },
+  ...(hasOpenItems(b) ? [{ name: 'Открытые ответы', table: openTable(b, rows), widths: [10, 7, 17, 9, 9, 7, 6, 60, 7] }] : []),
   { name: 'Описание столбцов', table: codebook(b), widths: [18, 26, 110] },
 ])

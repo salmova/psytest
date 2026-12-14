@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import { ammon } from '../src/lib/ammon.ts'
 import { batteryOf, fields } from '../src/lib/battery.ts'
 import { demoTests } from '../src/lib/demoTests.ts'
-import { colName, columns, longTable, toCsv, wideTable, workbook } from '../src/lib/export.ts'
+import { colName, columns, longTable, openTable, toCsv, wideTable, workbook } from '../src/lib/export.ts'
 import { isValidCode, newCode } from '../src/lib/participant.ts'
 import { addRow, repo, seedConfig, seedRows } from '../src/lib/repo.ts'
-import { scoreTest, validateBattery } from '../src/lib/scoring.ts'
+import { answerProblem, hasOpen, scaleRange, scoreTest, validateBattery } from '../src/lib/scoring.ts'
 import { cronbach } from '../src/lib/stats.ts'
 import { blankForm, fromForm, parseKey, toForm } from '../src/lib/testForm.ts'
 import type { Battery, ResponseRow, Test } from '../src/lib/types.ts'
@@ -116,7 +116,8 @@ test('тест Аммона: контрольные ответы', () => {
 })
 
 test('форма теста: встроенные тесты собираются обратно без потерь', () => {
-  for (const t of config.tests) {
+  // Тесты со свободными ответами редактор пока не открывает.
+  for (const t of config.tests.filter(x => !hasOpen(x))) {
     const r = fromForm(toForm(t), [])
     assert.deepEqual(r.errors, {})
     assert.deepEqual(r.test, { ...t, scales: t.scales.map(s => ({ ...s, items: [...s.items].sort((a, b) => a.n - b.n) })) })
@@ -213,4 +214,53 @@ test('удаление: тест из опроса и несколько про�
   assert.equal(after.length, before.length + 1 - two.length)
   assert.ok(!after.some(r => two.includes(r.id)))
   await repo.reset()
+})
+
+test('свободные ответы: список с самооценкой, фраза и свои варианты у вопроса', () => {
+  const t: Test = {
+    code: 'OPEN', title: 'Открытые', publicTitle: 'Открытые', instruction: [], reminder: '', pageSize: 5,
+    options: [{ value: 0, label: 'Нет' }, { value: 1, label: 'Да' }],
+    items: [
+      { n: 1, text: 'Кто я?', kind: 'list', maxLength: 20, list: { min: 2, max: 4, rate: { prompt: 'Оцените', options: [{ value: '+', label: 'нравится' }, { value: '–', label: 'нет' }] } } },
+      { n: 2, text: 'Я думаю, что…', kind: 'text' },
+      { n: 3, text: 'Самочувствие', options: [{ value: 0, label: '0%' }, { value: 50, label: '50%' }, { value: 100, label: '100%' }] },
+      { n: 4, text: 'Устаю', kind: 'choice' }],
+    scales: [
+      { code: 'N', short: 'N', title: 'Всего', kind: '', items: [], count: { n: 1 } },
+      { code: 'P', short: '+', title: 'Плюсов', kind: '', items: [], count: { n: 1, rate: '+' } },
+      { code: 'W', short: 'W', title: 'Самочувствие', kind: '', items: [{ n: 3, reverse: true }, { n: 4 }] }],
+    indices: [{ code: 'PP', title: 'Доля плюсов', formula: '100 · P / N', num: { terms: [{ scale: 'P', coef: 100 }] }, den: { terms: [{ scale: 'N', coef: 1 }] } }],
+  }
+  assert.deepEqual(validateBattery({ version: '', fields: [], tests: [t] }), [])
+  assert.ok(hasOpen(t))
+  const ok = { 1: [{ text: 'студентка', rate: '+' }, { text: 'упрямая', rate: '–' }, { text: 'дочь', rate: '+' }], 2: 'всё получится', 3: 0, 4: 1 }
+  const s = scoreTest(t, ok)
+  // Инверсия по своим вариантам вопроса: 0 → 100.
+  assert.deepEqual(s.raw, { N: 3, P: 2, W: 101 })
+  assert.equal(s.indices.PP, 66.67)
+  assert.deepEqual(scaleRange(t, t.scales[2]!), { lo: 0, hi: 101 })
+  assert.deepEqual(scaleRange(t, t.scales[0]!), { lo: 0, hi: 4 })
+  // Ошибки: мало записей, нет оценки, пустая фраза, чужой вариант, слишком длинная запись.
+  assert.throws(() => scoreTest(t, { ...ok, 1: [{ text: 'одна', rate: '+' }] }), /от 2 до 4/)
+  assert.throws(() => scoreTest(t, { ...ok, 1: [{ text: 'а' }, { text: 'б', rate: '+' }] }), /оценки/)
+  assert.throws(() => scoreTest(t, { ...ok, 2: '  ' }), /нужен текст/)
+  assert.throws(() => scoreTest(t, { ...ok, 3: 1 }), /недопустимый ответ на пункт 3/)
+  assert.equal(answerProblem(t, t.items[0]!, [{ text: 'x'.repeat(21), rate: '+' }, { text: 'y', rate: '+' }]), 'пустая или слишком длинная запись')
+  // Ключ не может суммировать фразу, счётчик – только по списку и существующей оценке.
+  const bad = { ...t, scales: [
+    { code: 'X', short: 'X', title: 'X', kind: '', items: [{ n: 2 }] },
+    { code: 'Y', short: 'Y', title: 'Y', kind: '', items: [], count: { n: 2 } },
+    { code: 'Z', short: 'Z', title: 'Z', kind: '', items: [], count: { n: 1, rate: '?' } }], indices: [] }
+  assert.equal(validateBattery({ version: '', fields: [], tests: [bad] }).length, 3)
+
+  // Выгрузка: у списка число записей, сами записи – отдельным листом.
+  const b: Battery = { version: 'o', fields, tests: [t] }
+  const row: ResponseRow = { id: 'x', participant: 'ABCDEF', wave: 1, survey: 'o', age: 30, fields: { SEX: 1, EDU: 3, FAM: 1 }, answers: { OPEN: ok }, startedAt: '2026-12-01T10:00:00Z', finishedAt: '2026-12-01T10:12:00Z', activeSeconds: 700, scores: { OPEN: s } }
+  const names = columns(b).map(c => c.name)
+  assert.ok(names.includes('OPEN_1_N') && names.includes('OPEN_2') && names.includes('OPEN_3_R'))
+  const long = longTable(b, [row])
+  assert.equal(long[1]![names.indexOf('OPEN_1_N')], 3)
+  assert.equal(long[1]![names.indexOf('OPEN_2')], 'всё получится')
+  const open = openTable(b, [row])
+  assert.deepEqual(open.slice(1).map(r => [r[5], r[6], r[7], r[8]]), [[1, 1, 'студентка', '+'], [1, 2, 'упрямая', '–'], [1, 3, 'дочь', '+'], [2, 1, 'всё получится', null]])
 })

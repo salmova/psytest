@@ -72,8 +72,8 @@ async function submit() {
     </div>
 
     <TransitionGroup :css="false" @enter="grow" @leave="shrink">
-    <article v-for="s in list" :key="s.id">
-      <h2>{{ s.title }}</h2>
+    <article v-for="(s, k) in list" :key="s.id">
+      <h2><span class="idx">{{ k + 1 }}.</span> {{ s.title }}</h2>
       <p class="url"><CopyText :text="linkTo('#t/' + s.id)" :label="'Ссылка на опрос ' + s.title" /></p>
       <ol><li v-for="c in s.tests" :key="c">{{ name(s, c) }}</li></ol>
       <p class="state"><span>{{ s.open ? 'Набор идёт' : 'Набор остановлен' }}</span><span>Прохождений: {{ s.n }}</span></p>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { scaleName } from '../lib/export'
+import { scaleRange } from '../lib/scoring'
 import { cronbach, mean, median, variance } from '../lib/stats'
 import type { Battery, ResponseRow, Test } from '../lib/types'
 import Profile from './Profile.vue'
@@ -17,10 +18,13 @@ const groupings: Record<string, { title: string; groups: { label: string; has: (
   edu: { title: 'Образование', groups: field('EDU').options.map(o => ({ label: o.label, has: r => r.fields.EDU === o.value })) },
   wave: { title: 'Замеры 1 и 2', groups: [1, 2].map(w => ({ label: `Замер ${w}`, has: r => r.wave === w })) },
 }
+/** Профиль Т-баллов строится, только если у шкал есть нормы. */
+const normed = battery.tests.some(t => t.scales.some(s => s.norm))
 const scales = battery.tests.flatMap(test => test.scales.map(scale => ({ test, scale, key: `${test.code}.${scale.code}` })))
 const group = ref('sex')
-const key = ref(scales[0]!.key)
-const chosen = computed(() => scales.find(s => s.key === key.value)!)
+// Опрос без шкал (или без опросов вовсе) – графиков нет, но экран не падает.
+const key = ref(scales[0]?.key ?? '')
+const chosen = computed(() => scales.find(s => s.key === key.value) ?? scales[0]!)
 
 const firstOnly = computed(() => !props.waveChosen && group.value !== 'wave')
 /** Повторные замеры одного человека зависимы: в сравнение групп берём первый, в сравнение замеров только прошедших оба. */
@@ -41,9 +45,7 @@ const num = (v: number | null, d = 1) => (v === null || !Number.isFinite(v) ? '�
 
 const hist = computed(() => {
   const { test, scale } = chosen.value
-  const v = test.options.map(o => o.value)
-  const w = scale.items.reduce((s, i) => s + (i.weight ?? 1), 0)
-  const lo = Math.min(...v) * w, hi = Math.max(...v) * w
+  const { lo, hi } = scaleRange(test, scale)
   const step = Math.max(1, Math.ceil((hi - lo + 1) / 24))
   const bins = Array.from({ length: Math.ceil((hi - lo + 1) / step) }, (_, i) => ({ from: lo + i * step, to: Math.min(hi, lo + (i + 1) * step - 1), n: 0 }))
   for (const r of single.value) bins[Math.min(bins.length - 1, Math.floor((r.scores[test.code]!.raw[scale.code]! - lo) / step))]!.n++
@@ -58,9 +60,10 @@ const table = computed(() => scales.map(({ test, scale, key }) => {
 
 <template>
   <div class="charts">
-    <p v-if="!rows.length" class="empty">По этим фильтрам нет данных для графиков.</p>
+    <p v-if="!scales.length" class="empty">В этом опросе нет шкал, графики строить не по чему.</p>
+    <p v-else-if="!rows.length" class="empty">По этим фильтрам нет данных для графиков.</p>
     <template v-else>
-      <section>
+      <section v-if="normed">
         <header>
           <h2>Средний профиль по группам, <span class="nowrap">Т-баллы</span></h2>
           <label>Сравнить<select id="g-by" v-model="group"><option v-for="(g, k) in groupings" :key="k" :value="k">{{ g.title }}</option></select></label>
@@ -68,12 +71,12 @@ const table = computed(() => scales.map(({ test, scale, key }) => {
         <p v-if="!groups.length" class="empty">{{ group === 'wave' ? 'Среди выбранных нет людей, прошедших оба замера.' : 'Нет данных для сравнения.' }}</p>
         <template v-else>
           <ul class="legend"><li v-for="g in groups" :key="g.label"><i :style="{ background: g.color }" />{{ g.label }}, n = {{ g.rows.length }}</li></ul>
-          <template v-for="t in battery.tests" :key="t.code"><h3 v-if="battery.tests.length > 1">{{ t.title }}</h3><Profile :test="t" :series="series(t)" /></template>
+          <template v-for="t in battery.tests.filter(x => x.scales.some(y => y.norm))" :key="t.code"><h3 v-if="battery.tests.length > 1">{{ t.title }}</h3><Profile :test="t" :series="series(t)" /></template>
           <p class="hint">{{ group === 'wave' ? 'Учтены только прошедшие оба замера.' : firstOnly ? 'Учтён только первый замер каждого респондента.' : '' }}</p>
           <details><summary>Значения таблицей</summary>
             <div class="table"><table>
               <thead><tr><th scope="col">Шкала</th><th v-for="g in groups" :key="g.label" scope="col" class="num">{{ g.label }}</th></tr></thead>
-              <tbody><tr v-for="s in scales" :key="s.key"><th scope="row">{{ s.scale.short }} {{ scaleName(s.scale) }}</th><td v-for="d in series(s.test)" :key="d.label" class="num">{{ num(d.t[s.scale.code]!) }}</td></tr></tbody>
+              <tbody><tr v-for="s in scales.filter(x => x.scale.norm)" :key="s.key"><th scope="row">{{ s.scale.short }} {{ scaleName(s.scale) }}</th><td v-for="d in series(s.test)" :key="d.label" class="num">{{ num(d.t[s.scale.code]!) }}</td></tr></tbody>
             </table></div>
           </details>
         </template>

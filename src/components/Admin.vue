@@ -11,6 +11,7 @@ import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, reactive, 
 import { batteryOf, fields } from '../lib/battery'
 import { longTable, scaleName, toCsv, workbook } from '../lib/export'
 import { KEY } from '../lib/repo'
+import { entriesOf, kindOf, optionsOf } from '../lib/scoring'
 import { confirm } from '../lib/confirm'
 import { wait } from '../lib/motion'
 import { notify } from '../lib/toast'
@@ -60,6 +61,10 @@ const battery = computed<Battery>(() => {
   const s = config.value?.surveys.find(x => x.id === surveyId.value)
   return s ? batteryOf(config.value!, s) : { version: '', fields, tests: [] }
 })
+/** Т-баллы есть только у шкал с нормами. */
+const normed = computed(() => battery.value.tests.some(t => t.scales.some(s => s.norm)))
+// В опросе без норм показываем сырые баллы, даже если раньше выбрали Т-баллы.
+watch(normed, n => { if (!n) unit.value = 'raw' })
 async function changed(text: string) {
   await reload()
   notify(text)
@@ -218,7 +223,10 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
     </div>
 
     <template v-if="config">
-    <search v-if="tab === 'data' || tab === 'charts'" class="filters">
+    <template v-if="tab === 'data' || tab === 'charts'">
+    <p v-if="!config.surveys.length" class="empty">Опросов пока нет. Создайте опрос в разделе «Опросы и ссылки», и здесь появятся ответы и графики.</p>
+    <template v-else>
+    <search class="filters">
       <label class="all">Опрос<select id="f-survey" v-model="surveyId" @change="choose"><option v-for="s in config.surveys" :key="s.id" :value="s.id">{{ s.title }}</option></select></label>
       <label>Код участника<input id="f-q" v-model="f.q" autocomplete="off" spellcheck="false"></label>
       <label>Замер<select id="f-wave" v-model="f.wave"><option value="">Все</option><option v-for="w in waves" :key="w" :value="String(w)">{{ w }}</option></select></label>
@@ -230,7 +238,7 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
     </search>
 
     <template v-if="tab === 'data'">
-      <p class="unit"><label>Баллы по шкалам <select id="f-unit" v-model="unit"><option value="raw">Сырые</option><option value="t">Т-баллы</option></select></label><span v-if="battery.tests.some(t => t.code === 'ISTA')">Цифра в названии шкалы: 1 – конструктивная, 2 – деструктивная, 3 – дефицитарная.</span></p>
+      <p class="unit"><label v-if="normed">Баллы по шкалам <select id="f-unit" v-model="unit"><option value="raw">Сырые</option><option value="t">Т-баллы</option></select></label><span v-if="battery.tests.some(t => t.code === 'ISTA')">Цифра в названии шкалы: 1 – конструктивная, 2 – деструктивная, 3 – дефицитарная.</span></p>
       <div class="table" tabindex="0" role="region" aria-label="Таблица ответов">
         <table>
           <thead><tr>
@@ -254,7 +262,9 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
       </div>
     </template>
 
-    <Analytics v-else-if="tab === 'charts'" :key="battery.version" :battery="battery" :rows="filtered" :wave-chosen="!!f.wave" />
+    <Analytics v-else :key="battery.version" :battery="battery" :rows="filtered" :wave-chosen="!!f.wave" />
+    </template>
+    </template>
 
     <Surveys v-else-if="tab === 'surveys'" :config="config" :rows="rows" @changed="changed" @results="results" />
     <Tests v-else :config="config" :rows="rows" @changed="changed" />
@@ -266,17 +276,22 @@ const scalesOf = (t: Test, n: number) => t.scales.filter(s => s.items.some(i => 
         <p>{{ option('SEX', open.fields.SEX) }} пол, возраст {{ open.age }}. {{ option('EDU', open.fields.EDU) }} образование. {{ option('FAM', open.fields.FAM) }}. Время заполнения {{ clock(open.activeSeconds) }}.</p>
         <section v-for="t in battery.tests" :key="t.code">
           <h3>{{ t.title }}</h3>
-          <Profile :test="t" :series="[{ label: open.participant, color: 'var(--s1)', t: open.scores[t.code]!.t }]" />
+          <Profile v-if="t.scales.some(x => x.norm)" :test="t" :series="[{ label: open.participant, color: 'var(--s1)', t: open.scores[t.code]!.t }]" />
+          <div v-for="i in t.items.filter(x => kindOf(x) !== 'choice')" :key="'o' + i.n" class="said">
+            <h4>{{ i.text }}</h4>
+            <p v-if="kindOf(i) === 'text'">{{ open.answers[t.code]![i.n] }}</p>
+            <ol v-else><li v-for="(e, k) in entriesOf(open.answers[t.code]![i.n])" :key="k">{{ e.text }}<b v-if="e.rate" class="mark" :title="i.list?.rate?.options.find(o => o.value === e.rate)?.label">{{ e.rate }}</b></li></ol>
+          </div>
           <table>
-            <thead><tr><th scope="col">Шкала</th><th scope="col" class="num">Балл</th><th scope="col" class="num">Т-балл</th></tr></thead>
+            <thead><tr><th scope="col">Шкала</th><th scope="col" class="num">Балл</th><th v-if="t.scales.some(x => x.norm)" scope="col" class="num">Т-балл</th></tr></thead>
             <tbody>
-              <tr v-for="s in t.scales" :key="s.code"><th scope="row">{{ s.short }} {{ scaleName(s) }}</th><td class="num">{{ ru(open.scores[t.code]!.raw[s.code]) }}</td><td class="num">{{ ru(open.scores[t.code]!.t[s.code]) }}</td></tr>
-              <tr v-for="i in t.indices" :key="i.code"><th scope="row">{{ i.title }}</th><td class="num">{{ ru(open.scores[t.code]!.indices[i.code]) }}</td><td class="num">–</td></tr>
+              <tr v-for="s in t.scales" :key="s.code"><th scope="row">{{ s.short }} {{ scaleName(s) }}</th><td class="num">{{ ru(open.scores[t.code]!.raw[s.code]) }}</td><td v-if="t.scales.some(x => x.norm)" class="num">{{ ru(open.scores[t.code]!.t[s.code]) }}</td></tr>
+              <tr v-for="i in t.indices" :key="i.code"><th scope="row">{{ i.title }}</th><td class="num">{{ ru(open.scores[t.code]!.indices[i.code]) }}</td><td v-if="t.scales.some(x => x.norm)" class="num">–</td></tr>
             </tbody>
           </table>
-          <details>
+          <details v-if="t.items.some(x => kindOf(x) === 'choice')">
             <summary>Ответы по пунктам для ручной сверки</summary>
-            <ol><li v-for="i in t.items" :key="i.n">{{ i.text }} <b>{{ t.options.find(o => o.value === open!.answers[t.code]![i.n])?.label }}</b> ({{ scalesOf(t, i.n) }})</li></ol>
+            <ol><template v-for="i in t.items" :key="i.n"><li v-if="kindOf(i) === 'choice'" :value="i.n">{{ i.text }} <b>{{ optionsOf(t, i).find(o => o.value === open!.answers[t.code]![i.n])?.label }}</b><template v-if="scalesOf(t, i.n)"> ({{ scalesOf(t, i.n) }})</template></li></template></ol>
           </details>
         </section>
         <div class="danger">

@@ -29,3 +29,15 @@ test('библиотека: ключи сходятся, тесты открыв
     if (!hasOpen(t)) assert.deepEqual(fromForm(toForm(t), []).errors, {}, t.code)
   }
 })
+
+// Приписки чат-ботов из исходных документов не должны попадать ни в один текст теста.
+const botNote = /informational purposes|AI responses|may include mistakes|not (a substitute for|medical) advice|consult (a|your) (doctor|professional)|as an AI|могут содержать ошибки|носит справочный характер|не является (медицинской )?консультаци/i
+
+test('библиотека: в тестах нет приписок чат-ботов', () => {
+  for (const [file, t] of library) {
+    const found = JSON.stringify(t).match(botNote)
+    assert.equal(found, null, `${file}: «${found?.[0]}»`)
+  }
+  const sql = readFileSync(new URL('../supabase/library.sql', import.meta.url), 'utf8')
+  assert.equal(sql.match(botNote), null, 'library.sql')
+})

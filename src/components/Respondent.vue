@@ -4,7 +4,8 @@ import { isValidCode, newCode, normalizeCode } from '../lib/participant'
 import { cloud, repo } from '../lib/store'
 import { answerProblem, entriesOf, kindOf, maxLength, optionsOf, scoreAll } from '../lib/scoring'
 import { scaleName } from '../lib/export'
-import type { Answers, Battery, Entry, Item, Scores, Test } from '../lib/types'
+import { AGE_MAX, AGE_MIN, ageMode, ageOn, cleanValues, fieldKind, formProblems, forRespondent, noteKey, picked, textMax } from '../lib/fields'
+import type { Answers, Battery, Entry, Field, FieldOption, Item, Scores, Test } from '../lib/types'
 import CopyText from './CopyText.vue'
 
 // battery не меняется, пока экран открыт: для другого опроса App создаёт компонент заново.
@@ -31,15 +32,28 @@ const allItems = battery.tests.flatMap(t => t.items)
 const total = allItems.length
 const open = allItems.some(i => kindOf(i) !== 'choice')
 const warnings = battery.tests.flatMap(t => t.warning ?? [])
+// Анкета: вопросы для испытуемого (вопросы исследователя он не видит) и как спрашивается возраст.
+const asked = forRespondent(battery.fields)
+const age = ageMode(battery.fields)
+/** В анкете есть ФИО или дата рождения: согласие говорит об этом прямо. */
+const personal = asked.some(f => f.personal)
+const birthField = asked.find(f => fieldKind(f) === 'birth')
+const today = new Date().toISOString().slice(0, 10)
+/** Короткие варианты – в строку, длинные – столбиком. */
+const inline = (f: Field) => (f.options ?? []).length <= 6 && (f.options ?? []).every(o => o.label.length <= 14)
+/** Подзаголовок группы показываем у первого вопроса группы. */
+const groupStarts = (k: number) => !!asked[k]!.group && asked[k]!.group !== asked[k - 1]?.group
 // 5–8 секунд на вопрос с вариантами, полминуты на фразу, у списка – его таймер или 10 минут.
-const extra = allItems.reduce((m, i) => m + (kindOf(i) === 'list' ? i.list!.minutes ?? 10 : kindOf(i) === 'text' ? 0.5 : 0), 0)
+// На вопрос анкеты – около 10 секунд.
+const extra = allItems.reduce((m, i) => m + (kindOf(i) === 'list' ? i.list!.minutes ?? 10 : kindOf(i) === 'text' ? 0.5 : 0), 0) + asked.length / 6
 const choices = allItems.filter(i => kindOf(i) === 'choice').length
 const [lo, hi] = [Math.round(choices * 0.09 + extra), Math.ceil(choices * 0.136 + extra * 1.3)]
 const duration = hi <= 5 ? 'до 5 минут' : `${lo}–${hi} минут`
 
 // step: 0 = согласие, 1 = анкета, 2… = страницы тестов
 const blank = () => ({
-  step: 0, consent: false, code: '', age: '', fields: {} as Record<string, number>,
+  // fields – как введено в форму (числа пока строками); для отправки их собирает cleanValues.
+  step: 0, consent: false, code: '', age: '', fields: {} as Record<string, unknown>,
   answers: Object.fromEntries(battery.tests.map(t => [t.code, {}])) as Answers,
   /** Шаг списка: оценка открыта или нет, и когда человек начал писать (для таймера) */
   lists: {} as Record<string, { rating: boolean; started: number }>,
@@ -77,6 +91,15 @@ function prepare() {
   if (!Array.isArray(a[i.n])) a[i.n] = [{ text: '' }]
 }
 const setText = (t: Test, i: Item, v: string) => { s.answers[t.code]![i.n] = v }
+/** Возраст по введённой дате рождения: показываем его сразу под полем. */
+const birthAge = computed(() => (birthField ? ageOn(s.fields[birthField.code]) : null))
+const isPicked = (f: Field, o: FieldOption) => picked(f, s.fields[f.code] as never).includes(o.value)
+/** Галочка в вопросе с несколькими вариантами. Вариант «только он» снимает остальные, и наоборот. */
+function toggle(f: Field, o: FieldOption, on: boolean) {
+  const cur = Array.isArray(s.fields[f.code]) ? (s.fields[f.code] as number[]) : []
+  const only = (v: number) => !!f.options?.find(x => x.value === v)?.only
+  s.fields[f.code] = !on ? cur.filter(v => v !== o.value) : o.only ? [o.value] : [...cur.filter(v => !only(v)), o.value]
+}
 const rating = computed(() => !!listOnPage.value?.state.rating)
 /** Впереди ещё шаг оценки списка: кнопка не должна обещать отправку. */
 const rateNext = computed(() => !!listOnPage.value?.item.list?.rate && !rating.value)
@@ -115,8 +138,8 @@ const errors = computed(() => {
   if (s.step === 0 && !s.consent) e.consent = 'Отметьте согласие, чтобы перейти к анкете.'
   if (s.step === 1) {
     if (s.code && !isValidCode(normalizeCode(s.code))) e.code = 'В коде ошибка. Проверьте его или оставьте поле пустым.'
-    if (!/^\d{1,3}$/.test(s.age.trim()) || +s.age < 18 || +s.age > 100) e.age = 'Укажите возраст числом от 18 до 100.'
-    for (const f of battery.fields) if (s.fields[f.code] === undefined) e[f.code] = 'Выберите один вариант.'
+    if (age === 'ask' && (!/^\d{1,3}$/.test(s.age.trim()) || +s.age < AGE_MIN || +s.age > AGE_MAX)) e.age = `Укажите возраст числом от ${AGE_MIN} до ${AGE_MAX}.`
+    Object.assign(e, formProblems(asked, cleanValues(asked, s.fields)))
   }
   if (page.value) for (const i of page.value.items) {
     const t = page.value.test, a = s.answers[t.code]![i.n], kind = kindOf(i)
@@ -184,9 +207,11 @@ async function next() {
   failed.value = false
   try {
     const participant = normalizeCode(s.code) || newCode()
+    const fields = cleanValues(asked, s.fields)
     if (preview) scores.value = scoreAll(battery, s.answers)
     else await repo.submit(battery.version, {
-      participant, age: +s.age, fields: { ...s.fields }, answers: JSON.parse(JSON.stringify(s.answers)),
+      participant, age: birthField ? ageOn(fields[birthField.code]) : age === 'ask' ? +s.age : null,
+      fields, answers: JSON.parse(JSON.stringify(s.answers)),
       startedAt: s.startedAt, finishedAt: new Date().toISOString(), activeSeconds: s.activeSeconds,
     })
     done.value = participant
@@ -271,12 +296,13 @@ function restart() {
 
       <template v-if="s.step === 0">
         <h1 tabindex="-1">Психологическое исследование</h1>
-        <p class="lead">{{ battery.tests.length > 1 ? `Короткая анкета и опросники, их ${battery.tests.length}.` : 'Короткая анкета и опросник.' }} Всего вопросов: {{ total }}, обычно это занимает {{ duration }}.</p>
+        <p class="lead">{{ asked.length ? 'Анкета и ' : '' }}{{ battery.tests.length > 1 ? `${asked.length ? 'опросники' : 'Опросники'}, их ${battery.tests.length}.` : asked.length ? 'опросник.' : 'Опросник.' }} Всего вопросов: {{ total + asked.length }}, обычно это занимает {{ duration }}.</p>
         <ul class="facts">
           <li v-for="w in warnings" :key="w">{{ w }}</li>
-          <li v-if="open">В ответах своими словами не указывайте имя, фамилию и другие сведения, по которым вас можно узнать.</li>
+          <li v-if="open && !personal">В ответах своими словами не указывайте имя, фамилию и другие сведения, по которым вас можно узнать.</li>
           <li>Участвовать могут только совершеннолетние.</li>
-          <li>Мы не спрашиваем имя, телефон и почту. Вместо них вы получите код участника.</li>
+          <li v-if="personal">В анкете мы спрашиваем ФИО и дату рождения. Их видит только исследовательская группа, в публикации они не попадут. В конце вы получите код участника.</li>
+          <li v-else>Мы не спрашиваем имя, телефон и почту. Вместо них вы получите код участника.</li>
           <li>Ответы видит только исследовательская группа. Публикуются лишь обобщённые результаты.</li>
           <li>Участие добровольное: страницу можно закрыть в любой момент до отправки.</li>
           <li>Незаконченные ответы хранятся в этом браузере, к ним можно вернуться.</li>
@@ -291,21 +317,44 @@ function restart() {
       </template>
 
       <template v-else-if="s.step === 1">
-        <h1 tabindex="-1">О вас</h1>
-        <div class="field" :data-bad="err('age') ? '' : undefined">
+        <h1 tabindex="-1">{{ asked.length || age === 'ask' ? 'О вас' : 'Код участника' }}</h1>
+        <div v-if="age === 'ask'" class="field" :data-bad="err('age') ? '' : undefined">
           <label for="age">Возраст, полных лет</label>
           <input id="age" v-model="s.age" class="short" inputmode="numeric" autocomplete="off" required :aria-invalid="!!err('age')" aria-describedby="e-age">
           <p id="e-age" class="err" role="alert">{{ err('age') }}</p>
         </div>
-        <fieldset v-for="f in battery.fields" :key="f.code" class="field" :data-bad="err(f.code) ? '' : undefined" :aria-describedby="'e-' + f.code">
-          <legend>{{ f.title }}</legend>
-          <div class="opts wrap">
-            <label v-for="o in f.options" :key="o.value" class="opt">
-              <input v-model="s.fields[f.code]" type="radio" :name="f.code" :value="o.value" required><span>{{ o.label }}</span>
-            </label>
+        <template v-for="(f, k) in asked" :key="f.code">
+          <h2 v-if="f.section" class="section">{{ f.section }}</h2>
+          <p v-if="groupStarts(k)" class="group">{{ f.group }}</p>
+          <fieldset v-if="fieldKind(f) === 'choice' || fieldKind(f) === 'multi'" class="field" :data-bad="err(f.code) ? '' : undefined" :aria-describedby="(f.hint ? 'h-' + f.code + ' ' : '') + 'e-' + f.code">
+            <legend>{{ f.title }}</legend>
+            <p v-if="f.hint" :id="'h-' + f.code" class="hint">{{ f.hint }}</p>
+            <div class="opts" :class="{ wrap: inline(f) }" :style="inline(f) ? undefined : { '--n': 1 }">
+              <label v-for="o in f.options" :key="o.value" class="opt">
+                <input v-if="fieldKind(f) === 'choice'" v-model="s.fields[f.code]" type="radio" :name="'f-' + f.code" :value="o.value" required>
+                <input v-else type="checkbox" :name="'f-' + f.code" :checked="isPicked(f, o)" @change="toggle(f, o, ($event.target as HTMLInputElement).checked)">
+                <span>{{ o.label }}</span>
+              </label>
+            </div>
+            <p :id="'e-' + f.code" class="err" role="alert">{{ err(f.code) }}</p>
+            <template v-for="o in f.options" :key="'n' + o.value">
+              <div v-if="o.specify && isPicked(f, o)" class="field note" :data-bad="err(noteKey(f.code, o.value)) ? '' : undefined">
+                <label :for="'n-' + noteKey(f.code, o.value)">{{ o.specify }}</label>
+                <input :id="'n-' + noteKey(f.code, o.value)" v-model="s.fields[noteKey(f.code, o.value)]" type="text" :maxlength="textMax()" autocomplete="off" required :aria-invalid="!!err(noteKey(f.code, o.value))" :aria-describedby="'e-' + noteKey(f.code, o.value)">
+                <p :id="'e-' + noteKey(f.code, o.value)" class="err" role="alert">{{ err(noteKey(f.code, o.value)) }}</p>
+              </div>
+            </template>
+          </fieldset>
+          <div v-else class="field" :data-bad="err(f.code) ? '' : undefined">
+            <label :for="'f-' + f.code">{{ f.title }}</label>
+            <input v-if="fieldKind(f) === 'birth'" :id="'f-' + f.code" v-model="s.fields[f.code]" type="date" class="short" min="1900-01-01" :max="today" autocomplete="bday" required :aria-invalid="!!err(f.code)" :aria-describedby="'h-' + f.code + ' e-' + f.code">
+            <input v-else-if="fieldKind(f) === 'number'" :id="'f-' + f.code" v-model="s.fields[f.code]" class="short" :inputmode="f.integer ? 'numeric' : 'decimal'" autocomplete="off" :required="!f.optional" :aria-invalid="!!err(f.code)" :aria-describedby="(f.hint ? 'h-' + f.code + ' ' : '') + 'e-' + f.code">
+            <input v-else :id="'f-' + f.code" v-model="s.fields[f.code]" type="text" :maxlength="textMax(f)" :autocomplete="f.code === 'FIO' ? 'name' : 'off'" :required="!f.optional" :aria-invalid="!!err(f.code)" :aria-describedby="(f.hint ? 'h-' + f.code + ' ' : '') + 'e-' + f.code">
+            <p v-if="fieldKind(f) === 'birth'" :id="'h-' + f.code" class="hint">{{ birthAge !== null ? `Полных лет: ${birthAge}.` : f.hint }}</p>
+            <p v-else-if="f.hint" :id="'h-' + f.code" class="hint">{{ f.hint }}</p>
+            <p :id="'e-' + f.code" class="err" role="alert">{{ err(f.code) }}</p>
           </div>
-          <p :id="'e-' + f.code" class="err" role="alert">{{ err(f.code) }}</p>
-        </fieldset>
+        </template>
         <div class="field" :data-bad="err('code') ? '' : undefined">
           <label for="code">Код участника, если вы уже проходили наши опросы</label>
           <input id="code" v-model="s.code" class="short" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" :aria-invalid="!!err('code')" aria-describedby="h-code e-code">
@@ -370,7 +419,7 @@ function restart() {
       <p v-if="failed" class="err" role="alert">Не удалось отправить ответы. Они сохранены в браузере, попробуйте ещё раз.</p>
       <div class="actions">
         <button v-if="s.step > 0" type="button" class="ghost" @click="back">Назад</button>
-        <button type="submit" :disabled="sending">{{ s.step === 0 ? 'Перейти к анкете' : last && !rateNext ? 'Отправить ответы' : 'Далее' }}</button>
+        <button type="submit" :disabled="sending">{{ s.step === 0 ? (asked.length || age === 'ask' ? 'Перейти к анкете' : 'Далее') : last && !rateNext ? 'Отправить ответы' : 'Далее' }}</button>
       </div>
       <p v-if="page && !last && (preview || !cloud)" class="skip"><button type="button" class="link" @click="fillRandom">Заполнить остальное случайно и перейти в конец (только для проверки)</button></p>
     </form>

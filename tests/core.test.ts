@@ -164,9 +164,9 @@ test('опросы: замеры считаются отдельно, опрос
 
   const t = fromForm({ ...toForm(demoTests[1]!), code: 'NEW' }, []).test
   await repo.saveTest(t)
-  const s = await repo.addSurvey('Новый', ['A'])
+  const s = await repo.addSurvey('Новый', ['A'], 'BASE')
   // Пока ответов нет, меняются и состав опроса, и тесты в нём.
-  await repo.updateSurvey(s.id, 'Новый', ['NEW', 'A'])
+  await repo.updateSurvey(s.id, 'Новый', ['NEW', 'A'], 'BASE')
   assert.deepEqual(await repo.saveTest({ ...t, title: 'Правка до ответов' }), ['Новый'])
   assert.equal((await repo.survey(s.id))!.battery.tests[0]!.title, 'Правка до ответов')
   await repo.submit(s.id, { ...person, answers: { NEW: all(t, 1), A: all(A, 5) } })
@@ -174,8 +174,9 @@ test('опросы: замеры считаются отдельно, опрос
   // После ответов не меняются ни тест, ни состав опроса, только название.
   await assert.rejects(repo.saveTest({ ...t, title: 'Правка после ответов' }), /с ответами/)
   assert.equal((await repo.survey(s.id))!.battery.tests[0]!.title, 'Правка до ответов')
-  await assert.rejects(repo.updateSurvey(s.id, 'Новый', ['A']), /есть ответы/)
-  await repo.updateSurvey(s.id, 'Переименован', ['NEW', 'A'])
+  await assert.rejects(repo.updateSurvey(s.id, 'Новый', ['A'], 'BASE'), /есть ответы/)
+  await assert.rejects(repo.updateSurvey(s.id, 'Новый', ['NEW', 'A'], 'STUD'), /есть ответы/)
+  await repo.updateSurvey(s.id, 'Переименован', ['NEW', 'A'], 'BASE')
   assert.equal((await repo.config()).surveys.find(x => x.id === s.id)!.title, 'Переименован')
   await repo.reset()
   assert.equal((await repo.list()).filter(r => r.survey === s.id).length, 1)
@@ -255,7 +256,7 @@ test('свободные ответы: список с самооценкой, �
 
   // Выгрузка: у списка число записей, сами записи – отдельным листом.
   const b: Battery = { version: 'o', fields, tests: [t] }
-  const row: ResponseRow = { id: 'x', participant: 'ABCDEF', wave: 1, survey: 'o', age: 30, fields: { SEX: 1, EDU: 3, FAM: 1 }, answers: { OPEN: ok }, startedAt: '2026-12-01T10:00:00Z', finishedAt: '2026-12-01T10:12:00Z', activeSeconds: 700, scores: { OPEN: s } }
+  const row: ResponseRow = { id: 'x', participant: 'ABCDEF', wave: 1, survey: 'o', age: 30, fields: { SEX: 1, EDU: 3, FAM: 1 }, answers: { OPEN: ok }, startedAt: '2026-12-01T10:00:00Z', finishedAt: '2026-12-01T10:12:00Z', activeSeconds: 700, scores: { OPEN: s }, researcher: {} }
   const names = columns(b).map(c => c.name)
   assert.ok(names.includes('OPEN_1_N') && names.includes('OPEN_2') && names.includes('OPEN_3_R'))
   const long = longTable(b, [row])

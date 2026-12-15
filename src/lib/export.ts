@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate'
+import { ageMode, fieldKind, noteKey } from './fields.ts'
 import { entriesOf, itemScore, kindOf, optionsOf } from './scoring.ts'
-import type { Battery, ResponseRow, Scale } from './types.ts'
+import type { Battery, Field, FieldValues, ResponseRow, Scale } from './types.ts'
 
 export const scaleName = (s: Scale) => (s.kind ? `${s.title}, ${s.kind.toLowerCase()}` : s.title)
 
@@ -24,8 +25,9 @@ export function columns(b: Battery): Column[] {
   add('Технические данные', 'DATE', 'Дата и время завершения', r => stamp(r.finishedAt))
   add('Технические данные', 'TIME_S', 'Активное время заполнения, секунды', r => r.activeSeconds)
   add('Технические данные', 'SURVEY', 'Код опроса из ссылки', r => r.survey)
-  add('Анамнестические данные', 'AGE', 'Возраст, полных лет', r => r.age)
-  for (const f of b.fields) add('Анамнестические данные', f.code, `${f.title}: ${coding(f.options)}`, r => r.fields[f.code] ?? null)
+  const age = ageMode(b.fields)
+  if (age !== 'none') add('Анамнестические данные', 'AGE', age === 'birth' ? 'Возраст, полных лет (по дате рождения на день заполнения)' : 'Возраст, полных лет', r => r.age)
+  for (const f of b.fields) fieldColumns(f, add, coding)
   for (const t of b.tests) {
     for (const i of t.items) {
       const name = `${t.code}_${String(i.n).padStart(String(t.items.length).length, '0')}`
@@ -45,6 +47,35 @@ export function columns(b: Battery): Column[] {
     for (const i of t.indices) add('Индексы', `${t.code}_${i.code}`, `${t.title}: ${i.title} = ${i.formula}`, r => r.scores[t.code]!.indices[i.code] ?? null)
   }
   return c
+}
+
+/**
+ * Столбцы вопроса анкеты. Несколько вариантов – столбец 0/1 на каждый вариант: так их считают SPSS и R.
+ * Уточнение к варианту – отдельный текстовый столбец с окончанием _TXT.
+ */
+function fieldColumns(f: Field, add: (block: string, name: string, label: string, get: Column['get']) => void, coding: (o: { value: number; label: string }[]) => string) {
+  const block = f.by === 'researcher' ? 'Данные исследователя' : 'Анамнестические данные'
+  const src = (r: ResponseRow): FieldValues => (f.by === 'researcher' ? r.researcher ?? {} : r.fields)
+  const kind = fieldKind(f)
+  if (kind === 'multi') {
+    for (const o of f.options ?? []) add(block, `${f.code}_${o.value}`, `${f.title}: ${o.label} (1 = отмечено, 0 = нет)`, r => {
+      const v = src(r)[f.code]
+      return Array.isArray(v) ? (v.includes(o.value) ? 1 : 0) : null
+    })
+  } else {
+    const label = kind === 'choice' ? `${f.title}: ${coding(f.options ?? [])}` : kind === 'birth' ? `${f.title}, ГГГГ-ММ-ДД` : kind === 'text' ? `${f.title} (текст)` : f.title
+    add(block, f.code, label, r => {
+      const v = src(r)[f.code]
+      return typeof v === 'number' || typeof v === 'string' ? v : null
+    })
+  }
+  for (const o of f.options ?? []) {
+    if (!o.specify) continue
+    add(block, `${f.code}_${o.value}_TXT`, `${f.title}: «${o.label}» – ${o.specify.toLowerCase()} (текст)`, r => {
+      const v = src(r)[noteKey(f.code, o.value)]
+      return typeof v === 'string' ? v : null
+    })
+  }
 }
 
 /** Одна строка = одно прохождение. */

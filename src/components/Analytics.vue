@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { scaleName } from '../lib/export'
+import { ageMode } from '../lib/fields'
 import { scaleRange } from '../lib/scoring'
 import { cronbach, mean, median, variance } from '../lib/stats'
 import type { Battery, ResponseRow, Test } from '../lib/types'
@@ -10,18 +11,23 @@ const props = defineProps<{ battery: Battery; rows: ResponseRow[]; waveChosen: b
 // Для другого опроса Admin создаёт компонент заново, поэтому battery здесь не меняется.
 const { battery } = props
 
-const field = (code: string) => battery.fields.find(f => f.code === code)!
+type Grouping = { title: string; groups: { label: string; has: (r: ResponseRow) => boolean }[] }
+/** Группы по вариантам вопроса анкеты, если такой вопрос в опросе есть и вариантов не больше трёх. */
+const byField = (code: string, title: string): Record<string, Grouping> => {
+  const f = battery.fields.find(x => x.code === code && x.options && x.options.length <= 3 && (x.kind ?? 'choice') === 'choice')
+  return f ? { [code]: { title, groups: f.options!.map(o => ({ label: o.label, has: r => r.fields[code] === o.value })) } } : {}
+}
 // Не больше трёх групп: столько цветов остаются различимыми при дальтонизме.
-const groupings: Record<string, { title: string; groups: { label: string; has: (r: ResponseRow) => boolean }[] }> = {
-  sex: { title: 'Пол', groups: field('SEX').options.map(o => ({ label: o.label, has: r => r.fields.SEX === o.value })) },
-  age: { title: 'Возраст', groups: [['18–29', 18, 29], ['30–44', 30, 44], ['45 и старше', 45, 200]].map(([label, a, b]) => ({ label: label as string, has: r => r.age >= +a! && r.age <= +b! })) },
-  edu: { title: 'Образование', groups: field('EDU').options.map(o => ({ label: o.label, has: r => r.fields.EDU === o.value })) },
+const groupings: Record<string, Grouping> = {
+  ...byField('SEX', 'Пол'),
+  ...(ageMode(battery.fields) !== 'none' && { age: { title: 'Возраст', groups: [['18–29', 18, 29], ['30–44', 30, 44], ['45 и старше', 45, 200]].map(([label, a, b]) => ({ label: label as string, has: (r: ResponseRow) => r.age !== null && r.age >= +a! && r.age <= +b! })) } }),
+  ...byField('EDU', 'Образование'),
   wave: { title: 'Замеры 1 и 2', groups: [1, 2].map(w => ({ label: `Замер ${w}`, has: r => r.wave === w })) },
 }
 /** Профиль Т-баллов строится, только если у шкал есть нормы. */
 const normed = battery.tests.some(t => t.scales.some(s => s.norm))
 const scales = battery.tests.flatMap(test => test.scales.map(scale => ({ test, scale, key: `${test.code}.${scale.code}` })))
-const group = ref('sex')
+const group = ref(Object.keys(groupings)[0]!)
 // Опрос без шкал (или без опросов вовсе) – графиков нет, но экран не падает.
 const key = ref(scales[0]?.key ?? '')
 const chosen = computed(() => scales.find(s => s.key === key.value) ?? scales[0]!)

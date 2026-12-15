@@ -2,9 +2,11 @@ import { ammon } from './ammon.ts'
 import { batteryOf } from './battery.ts'
 import { demoTests } from './demoTests.ts'
 import kuhnJson from '../../supabase/library/KUHN.json' with { type: 'json' }
+import { ageMode, formProblems, forRespondent } from './fields.ts'
+import { formOf } from './forms.ts'
 import { newCode } from './participant.ts'
 import { bounds, scoreAll } from './scoring.ts'
-import type { Answers, Config, PublicSurvey, ResponseRow, Submission, Survey, Test } from './types.ts'
+import type { Answers, Config, FieldValues, PublicSurvey, ResponseRow, Submission, Survey, Test } from './types.ts'
 
 /** Единственная точка доступа к данным: здесь в браузере, в cloud.ts в Supabase. */
 export interface Repo {
@@ -22,9 +24,12 @@ export interface Repo {
   saveTest(t: Test): Promise<string[]>
   /** Убирает тест из списка. Опросы с ним работают дальше: у каждого своя копия теста. */
   removeTest(code: string): Promise<void>
-  addSurvey(title: string, tests: string[]): Promise<Survey>
-  /** Название меняется всегда, состав тестов – только пока в опросе нет ответов. */
-  updateSurvey(id: string, title: string, tests: string[]): Promise<void>
+  /** form – код шаблона анкеты из forms.ts */
+  addSurvey(title: string, tests: string[], form: string): Promise<Survey>
+  /** Название меняется всегда, анкета и состав тестов – только пока в опросе нет ответов. */
+  updateSurvey(id: string, title: string, tests: string[], form: string): Promise<void>
+  /** Сохраняет ответы на вопросы анкеты, которые заполняет исследователь. */
+  saveResearcher(id: string, values: FieldValues): Promise<void>
   setOpen(id: string, open: boolean): Promise<void>
   removeSurvey(id: string): Promise<void>
   /** Возвращает демо-ответы, не трогая добавленные тесты и опросы. */
@@ -54,8 +59,13 @@ const selfWords = ['студентка', 'дочь', 'подруга', 'чело
 export function addRow(c: Config, survey: string, rows: ResponseRow[], s: Submission, id: string): ResponseRow {
   const found = c.surveys.find(x => x.id === survey)
   if (!found) throw new Error(`Нет опроса ${survey}`)
+  const b = batteryOf(c, found)
+  // Те же правила анкеты, что в базе (0004_forms.sql), чтобы демо не принимало того, что не примет база.
+  const problems = Object.values(formProblems(forRespondent(b.fields), s.fields))
+  if (problems.length) throw new Error('Анкета: ' + problems[0])
+  if ((ageMode(b.fields) === 'none') !== (s.age === null)) throw new Error('Возраст не совпадает с анкетой опроса')
   const waves = rows.filter(r => r.survey === survey && r.participant === s.participant).map(r => r.wave)
-  return { ...s, id, wave: Math.max(0, ...waves) + 1, survey, scores: scoreAll(batteryOf(c, found), s.answers) }
+  return { ...s, id, wave: Math.max(0, ...waves) + 1, survey, scores: scoreAll(b, s.answers), researcher: {} }
 }
 
 /** Искусственные ответы с постоянным зерном, чтобы демонстрация всегда выглядела одинаково. */
@@ -123,7 +133,12 @@ function load(): State {
   // Читаем заново каждый раз: тест и кабинет могут быть открыты в разных вкладках.
   try {
     const saved = localStorage.getItem(KEY)
-    if (saved) return (memory = JSON.parse(saved) as State)
+    if (saved) {
+      const state = JSON.parse(saved) as State
+      // Ответы, сохранённые до блока исследователя, получают его пустым.
+      state.rows = state.rows.map(r => ({ ...r, researcher: r.researcher ?? {} }))
+      return (memory = state)
+    }
   } catch { /* хранилище недоступно: работаем в памяти */ }
   return (memory ??= { ...seedConfig(), rows: seedRows() })
 }
@@ -173,21 +188,22 @@ export const repo: Repo = {
       tests: c.tests.filter(t => t.code !== code),
     })
   },
-  async addSurvey(title, tests) {
-    const s: Survey = { id: newCode().toLowerCase(), title, tests: [...tests], open: true }
+  async addSurvey(title, tests, form) {
+    const s: Survey = { id: newCode().toLowerCase(), title, tests: [...tests], open: true, form }
     save({ surveys: [...load().surveys, s] })
     return s
   },
-  async updateSurvey(id, title, tests) {
+  async updateSurvey(id, title, tests, form) {
     const c = load(), s = c.surveys.find(x => x.id === id)
     if (!s) throw new Error('Опрос не найден')
-    const same = s.tests.join() === tests.join()
+    const same = s.tests.join() === tests.join() && formOf(s.form).code === form
     if (!same && c.rows.some(r => r.survey === id)) throw new Error(ANSWERED)
-    const next: Survey = { ...s, title, tests: [...tests] }
-    if (!same && s.battery) next.battery = { ...s.battery, tests: tests.map(code => c.tests.find(t => t.code === code) ?? s.battery!.tests.find(t => t.code === code)!) }
+    const next: Survey = { ...s, title, tests: [...tests], form }
+    if (!same && s.battery) next.battery = { ...s.battery, form, fields: formOf(form).fields, tests: tests.map(code => c.tests.find(t => t.code === code) ?? s.battery!.tests.find(t => t.code === code)!) }
     save({ surveys: c.surveys.map(x => (x.id === id ? next : x)) })
   },
   async setOpen(id, open) { save({ surveys: load().surveys.map(s => (s.id === id ? { ...s, open } : s)) }) },
+  async saveResearcher(id, values) { save({ rows: load().rows.map(r => (r.id === id ? { ...r, researcher: { ...values } } : r)) }) },
   async removeSurvey(id) {
     const { rows, surveys } = load()
     if (rows.some(r => r.survey === id)) throw new Error('У опроса есть ответы')

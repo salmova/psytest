@@ -1,9 +1,9 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
-import { fields } from './battery.ts'
+import { formOf } from './forms.ts'
 import { newCode } from './participant.ts'
 import type { Repo } from './repo.ts'
 import { scoreAll } from './scoring.ts'
-import type { Answers, Battery, Config, Field, ResponseRow, Survey, Test } from './types.ts'
+import type { Answers, Battery, Config, Field, FieldValues, ResponseRow, Survey, Test } from './types.ts'
 
 /** Рабочая версия: данные в Supabase. Права проверяет база (supabase/migrations), здесь – только удобство. */
 let client: SupabaseClient | undefined
@@ -15,15 +15,16 @@ function check<T>(r: { data: T | null; error: { message: string; code?: string }
   return r.data as T
 }
 
-interface SurveyRow { id: string; title: string; definition: { fields: Field[]; tests: Test[] }; is_open: boolean }
+interface SurveyRow { id: string; title: string; definition: { form?: string; fields: Field[]; tests: Test[] }; is_open: boolean }
 interface ResponseDb {
-  id: string; participant: string; wave: number; survey: string; age: number; fields: Record<string, number>
-  answers: Answers; started_at: string; finished_at: string; active_seconds: number
+  id: string; participant: string; wave: number; survey: string; age: number | null; fields: FieldValues
+  answers: Answers; started_at: string; finished_at: string; active_seconds: number; researcher_fields: FieldValues
 }
 
 const toSurvey = (r: SurveyRow): Survey => ({
   id: r.id, title: r.title, open: r.is_open, tests: r.definition.tests.map(t => t.code),
-  battery: { version: r.id, fields: r.definition.fields, tests: r.definition.tests },
+  ...(r.definition.form && { form: r.definition.form }),
+  battery: { version: r.id, ...(r.definition.form && { form: r.definition.form }), fields: r.definition.fields, tests: r.definition.tests },
 })
 
 async function surveys(): Promise<SurveyRow[]> {
@@ -57,12 +58,12 @@ export const cloudRepo: Repo = {
     const out: ResponseRow[] = []
     for (let from = 0; ; from += PAGE) {
       const page = check(await db().from('responses')
-        .select('id, participant, wave, survey, age, fields, answers, started_at, finished_at, active_seconds')
+        .select('id, participant, wave, survey, age, fields, answers, started_at, finished_at, active_seconds, researcher_fields')
         .order('finished_at').order('id').range(from, from + PAGE - 1)) as ResponseDb[]
       for (const r of page) out.push({
         id: r.id, participant: r.participant, wave: r.wave, survey: r.survey, age: r.age, fields: r.fields, answers: r.answers,
         startedAt: r.started_at, finishedAt: r.finished_at, activeSeconds: r.active_seconds,
-        scores: scoreAll(batteries.get(r.survey)!, r.answers),
+        scores: scoreAll(batteries.get(r.survey)!, r.answers), researcher: r.researcher_fields,
       })
       if (page.length < PAGE) return out
     }
@@ -73,7 +74,7 @@ export const cloudRepo: Repo = {
       p_started: s.startedAt, p_seconds: s.activeSeconds,
     })) as number
     // Испытуемый не может читать ответы, поэтому строку собираем сами. Баллы ему не показываются.
-    return { ...s, id: '', wave, survey, scores: {} }
+    return { ...s, id: '', wave, survey, scores: {}, researcher: {} }
   },
   async remove(ids) {
     let n = 0
@@ -99,9 +100,9 @@ export const cloudRepo: Repo = {
   async removeTest(code) {
     check(await db().from('tests').delete().eq('code', code))
   },
-  async addSurvey(title, codes) {
+  async addSurvey(title, codes, form) {
     const library = (await this.config()).tests
-    const definition = { fields, tests: codes.map(c => library.find(t => t.code === c)!) }
+    const definition = { form, fields: formOf(form).fields, tests: codes.map(c => library.find(t => t.code === c)!) }
     // Код ссылки случайный: при редком совпадении с существующим пробуем другой.
     for (let attempt = 0; ; attempt++) {
       const id = newCode().toLowerCase()
@@ -110,18 +111,29 @@ export const cloudRepo: Repo = {
       if (r.error.code !== '23505' || attempt > 3) check(r)
     }
   },
-  async updateSurvey(id, title, codes) {
+  async updateSurvey(id, title, codes, form) {
     const s = (await surveys()).find(x => x.id === id)
     if (!s) throw new Error('Опрос не найден')
     const change: { title: string; definition?: SurveyRow['definition'] } = { title }
-    if (s.definition.tests.map(t => t.code).join() !== codes.join()) {
-      if (await answered(id)) throw new Error('В опросе уже есть ответы, его тесты не меняются')
-      const tests = await library()
-      change.definition = { ...s.definition, tests: codes.map(c => tests.find(t => t.code === c) ?? s.definition.tests.find(t => t.code === c)!) }
+    const sameTests = s.definition.tests.map(t => t.code).join() === codes.join()
+    const sameForm = formOf(s.definition.form).code === form
+    if (!sameTests || !sameForm) {
+      if (await answered(id)) throw new Error('В опросе уже есть ответы, его анкета и тесты не меняются')
+      const tests = sameTests ? s.definition.tests : await library()
+      change.definition = {
+        ...s.definition,
+        ...(!sameForm && { form, fields: formOf(form).fields }),
+        tests: codes.map(c => tests.find(t => t.code === c) ?? s.definition.tests.find(t => t.code === c)!),
+      }
     }
     check(await db().from('surveys').update(change).eq('id', id))
   },
   async setOpen(id, open) { check(await db().from('surveys').update({ is_open: open }).eq('id', id)) },
+  async saveResearcher(id, values) {
+    const r = await db().from('responses').update({ researcher_fields: values }, { count: 'exact' }).eq('id', id)
+    check(r)
+    if (!r.count) throw new Error('Прохождение не найдено или нет прав')
+  },
   async removeSurvey(id) {
     const s = (await surveys()).find(x => x.id === id)
     const { count } = await db().from('responses').select('id', { count: 'exact', head: true }).eq('survey', id)

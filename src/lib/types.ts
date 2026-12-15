@@ -77,13 +77,64 @@ export interface Test {
   indices: Index[]
 }
 
-export interface Field { code: string; title: string; options: Option[] }
+/** Вариант ответа в анкете. */
+export interface FieldOption extends Option {
+  /** Вопрос-уточнение текстом, если выбран этот вариант: «Укажите, какие» */
+  specify?: string
+  /** Для выбора нескольких: этот вариант исключает остальные, например «Без видимой причины» */
+  only?: boolean
+}
 
-export interface Battery { version: string; fields: Field[]; tests: Test[] }
+/**
+ * Вопрос анкеты. Без kind – выбор одного варианта, как у всех анкет до шаблонов.
+ * multi: несколько вариантов; text: строка; number: число; birth: дата рождения, по ней считается возраст.
+ */
+export interface Field {
+  code: string
+  title: string
+  kind?: 'choice' | 'multi' | 'text' | 'number' | 'birth'
+  options?: FieldOption[]
+  /** Подсказка под вопросом */
+  hint?: string
+  /** Заголовок раздела анкеты: показывается перед этим вопросом */
+  section?: string
+  /** Общий подзаголовок нескольких вопросов подряд, например «Употребление ПАВ» */
+  group?: string
+  /** Можно не отвечать. Вопросы исследователя необязательны всегда. */
+  optional?: boolean
+  /** Заполняет исследователь в кабинете, например по истории болезни. Испытуемый этот вопрос не видит. */
+  by?: 'researcher'
+  /** Персональные данные (ФИО, дата рождения): меняют текст согласия */
+  personal?: boolean
+  /** Для числа: границы и только целые */
+  min?: number
+  max?: number
+  integer?: boolean
+  /** Для текста: предел длины, символов */
+  maxLength?: number
+}
+
+/** Ответ на вопрос анкеты: вариант, несколько вариантов, текст, число или дата ГГГГ-ММ-ДД. */
+export type FieldValue = number | number[] | string
+/** Ответы анкеты по кодам вопросов. Уточнение к варианту – под ключом «код.вариант». */
+export type FieldValues = Record<string, FieldValue>
+
+/** Шаблон анкеты, который выбирают при создании опроса. */
+export interface Form { code: string; title: string; fields: Field[] }
+
+export interface Battery {
+  version: string
+  /** Код шаблона анкеты (см. forms.ts); у опросов до шаблонов его нет */
+  form?: string
+  fields: Field[]
+  tests: Test[]
+}
 
 /** Опрос = одна ссылка. Тесты идут подряд в порядке списка. */
 export interface Survey {
   id: string; title: string; tests: string[]; open: boolean
+  /** Шаблон анкеты; у опросов до шаблонов его нет, у них краткая анкета */
+  form?: string
   /** Снимок анкеты и тестов из базы. Без него тесты берутся из библиотеки. */
   battery?: Battery
 }
@@ -105,8 +156,9 @@ export type Scores = Record<string, TestScore>
 
 export interface Submission {
   participant: string
-  age: number
-  fields: Record<string, number>
+  /** Полных лет; null – в опросе без анкеты возраст не спрашивается */
+  age: number | null
+  fields: FieldValues
   answers: Answers
   startedAt: string
   finishedAt: string
@@ -119,4 +171,6 @@ export interface ResponseRow extends Submission {
   wave: number
   survey: string
   scores: Scores
+  /** Ответы на вопросы анкеты, которые заполняет исследователь */
+  researcher: FieldValues
 }

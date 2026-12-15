@@ -197,9 +197,11 @@ export const repo: Repo = {
     const c = load(), s = c.surveys.find(x => x.id === id)
     if (!s) throw new Error('Опрос не найден')
     const same = s.tests.join() === tests.join() && formOf(s.form).code === form
-    if (!same && c.rows.some(r => r.survey === id)) throw new Error(ANSWERED)
+    const locked = c.rows.some(r => r.survey === id)
+    if (!same && locked) throw new Error(ANSWERED)
     const next: Survey = { ...s, title, tests: [...tests], form }
-    if (!same && s.battery) next.battery = { ...s.battery, form, fields: formOf(form).fields, tests: tests.map(code => c.tests.find(t => t.code === code) ?? s.battery!.tests.find(t => t.code === code)!) }
+    // Пока ответов нет, анкета берётся из текущего шаблона, как и в рабочей версии (cloud.ts).
+    if (!locked && s.battery) next.battery = { ...s.battery, form, fields: formOf(form).fields, tests: tests.map(code => c.tests.find(t => t.code === code) ?? s.battery!.tests.find(t => t.code === code)!) }
     save({ surveys: c.surveys.map(x => (x.id === id ? next : x)) })
   },
   async setOpen(id, open) { save({ surveys: load().surveys.map(s => (s.id === id ? { ...s, open } : s)) }) },

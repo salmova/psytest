@@ -45,6 +45,52 @@ function birthDate(s: unknown, today: Date): Date | null {
   return date
 }
 
+/** Дата для поля ввода: ГГГГ-ММ-ДД → ДД.ММ.ГГГГ, недописанная дата остаётся как введена. */
+export const dateText = (v: unknown) => (typeof v !== 'string' ? '' : /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reverse().join('.') : v)
+
+/** Дата введена целиком: ГГГГ-ММ-ДД. Бывает ли такая, решает fieldProblem. */
+export const dateDone = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+
+/** Введённая дата: «5.3.1980», «05/03/1980», «05 03 1980» → 1980-03-05. Недописанная возвращается как есть. */
+export function dateValue(text: string): string {
+  const m = /^\s*(\d{1,2})[^\d]+(\d{1,2})[^\d]+(\d{4})\s*$/.exec(text)
+  return m ? `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}` : text.trim()
+}
+
+/** Точки и нули расставляются по ходу набора: 05031980 → 05.03.1980, «5» → «05.»: дня с пятёркой впереди не бывает. */
+export function dateTyping(text: string): string {
+  const parts = ['']
+  for (const c of dateText(text.trim())) {
+    if (/\d/.test(c) && parts.length < 3 && parts.at(-1)!.length === 2) parts.push('')
+    const k = parts.length - 1, part = parts[k]!
+    if (/\d/.test(c)) {
+      if (k === 2 && part.length === 4) break
+      parts[k] = !part && k < 2 && +c > (k ? 1 : 3) ? '0' + c : part + c
+    } else if (part && k < 2) {
+      parts[k] = part.padStart(2, '0')
+      parts.push('')
+    }
+  }
+  if (parts.length < 3 && parts.at(-1)!.length === 2) parts.push('')
+  return parts.join('.')
+}
+
+/**
+ * Почему такой набор не принимается, или null. Год проверяется по первым цифрам, пока набирается в конце поля;
+ * при правке в середине – только целиком, иначе цифру в нём нельзя было бы заменить.
+ */
+export function dateRefusal(text: string, atEnd: boolean, today = new Date()): string | null {
+  const [d = '', m = '', y = '', ...rest] = text.split('.'), now = today.getFullYear()
+  if (/[^\d.]/.test(text)) return 'Дата пишется цифрами: день, месяц, год.'
+  if (rest.length || d.length > 2 || m.length > 2 || y.length > 4) return 'Сначала сотрите лишние цифры.'
+  if (d.length === 2 && (+d < 1 || +d > 31)) return 'День бывает от 01 до 31.'
+  if (m.length === 2 && (+m < 1 || +m > 12)) return 'Месяц бывает от 01 до 12.'
+  // Самый ранний и самый поздний год с таким началом: 19 → 1900…1999.
+  const from = +y.padEnd(4, '0'), to = +y.padEnd(4, '9')
+  if (y && (atEnd || y.length === 4) && (to < 1900 || from > now)) return `Год бывает от 1900 до ${now}.`
+  return null
+}
+
 /** Полных лет на дату today, или null, если дата рождения неправильная. */
 export function ageOn(birth: unknown, today = new Date()): number | null {
   const b = birthDate(birth, today)
@@ -76,6 +122,7 @@ export function fieldProblem(f: Field, v: FieldValue | undefined, today = new Da
   }
   if (kind === 'birth') {
     const age = ageOn(v, today)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return 'Допишите дату, например 15.03.1980.'
     if (age === null) return 'Проверьте дату: такой даты нет или она ещё не наступила.'
     return age < AGE_MIN || age > AGE_MAX ? `Участвовать могут люди от ${AGE_MIN} до ${AGE_MAX} лет.` : null
   }

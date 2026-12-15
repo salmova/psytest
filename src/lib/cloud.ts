@@ -117,12 +117,14 @@ export const cloudRepo: Repo = {
     const change: { title: string; definition?: SurveyRow['definition'] } = { title }
     const sameTests = s.definition.tests.map(t => t.code).join() === codes.join()
     const sameForm = formOf(s.definition.form).code === form
-    if (!sameTests || !sameForm) {
-      if (await answered(id)) throw new Error('В опросе уже есть ответы, его анкета и тесты не меняются')
+    const locked = await answered(id)
+    if (locked && (!sameTests || !sameForm)) throw new Error('В опросе уже есть ответы, его анкета и тесты не меняются')
+    // Пока ответов нет, анкета при сохранении берётся из текущего шаблона: в опросе могла остаться его прежняя версия.
+    if (!locked) {
       const tests = sameTests ? s.definition.tests : await library()
       change.definition = {
         ...s.definition,
-        ...(!sameForm && { form, fields: formOf(form).fields }),
+        form, fields: formOf(form).fields,
         tests: codes.map(c => tests.find(t => t.code === c) ?? s.definition.tests.find(t => t.code === c)!),
       }
     }

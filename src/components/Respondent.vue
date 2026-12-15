@@ -4,9 +4,10 @@ import { isValidCode, newCode, normalizeCode } from '../lib/participant'
 import { cloud, repo } from '../lib/store'
 import { answerProblem, entriesOf, kindOf, maxLength, optionsOf, scoreAll } from '../lib/scoring'
 import { scaleName } from '../lib/export'
-import { AGE_MAX, AGE_MIN, ageMode, ageOn, cleanValues, fieldKind, formProblems, formScreens, forRespondent, noteKey, picked, textMax } from '../lib/fields'
+import { AGE_MAX, AGE_MIN, ageMode, ageOn, cleanValues, dateDone, fieldKind, fieldProblem, formProblems, formScreens, forRespondent, noteKey, picked, textMax } from '../lib/fields'
 import type { Answers, Battery, Entry, Field, FieldOption, Item, Scores, Test } from '../lib/types'
 import { optionLayout } from '../lib/layout'
+import BirthInput from './BirthInput.vue'
 import CopyText from './CopyText.vue'
 
 // battery не меняется, пока экран открыт: для другого опроса App создаёт компонент заново.
@@ -42,7 +43,6 @@ const birthField = asked.find(f => fieldKind(f) === 'birth')
 /** Сколько вопросов в анкете вместе с возрастом; 0 – анкеты нет. */
 const survey = asked.length + (age === 'ask' ? 1 : 0)
 const many = battery.tests.length > 1
-const today = new Date().toISOString().slice(0, 10)
 /** Короткие варианты – в строку, длинные – в две колонки (на телефоне в одну). */
 const inline = (f: Field) => (f.options ?? []).length <= 6 && (f.options ?? []).every(o => o.label.length <= 14)
 /** Экраны анкеты: по одному на раздел. На последнем спрашивается код участника, без анкеты – только он. */
@@ -188,7 +188,14 @@ const errors = computed(() => {
   }
   return e
 })
-const err = (k: string) => (tried.value ? errors.value[k] : undefined)
+/** Дата рождения проверяется сразу: непринятая цифра, готовая дата, недописанная – когда поле покинули. */
+const birthRefused = ref(''), birthLeft = ref(false)
+const birthProblem = computed(() => {
+  if (!birthField) return undefined
+  const v = cleanValues([birthField], s.fields)[birthField.code]
+  return birthRefused.value || (v && (birthLeft.value || dateDone(v)) ? fieldProblem(birthField, v) ?? undefined : undefined)
+})
+const err = (k: string) => (k === birthField?.code && birthProblem.value) || (tried.value ? errors.value[k] : undefined)
 
 function save() {
   if (preview) return
@@ -218,6 +225,8 @@ async function go(step: number) {
   s.step = step
   prepare()
   tried.value = false
+  birthRefused.value = ''
+  birthLeft.value = false
   restored.value = false
   await nextTick()
   scrollTo(0, 0)
@@ -358,7 +367,6 @@ function restart() {
 
       <template v-else-if="screen">
         <!-- Разделы анкеты легко принять за начало теста, поэтому граница названа прямо. -->
-        <p v-if="screens.length > 1" class="part">Анкета, экран {{ s.step }} из {{ screens.length }}</p>
         <h1 tabindex="-1">{{ screen[0]?.section ?? (survey ? 'Анкета' : 'Код участника') }}</h1>
         <p v-if="survey && s.step === 1" class="lead">Сначала вопросы о вас, их {{ survey }}. {{ many ? 'Тесты начнутся' : 'Тест начнётся' }} после анкеты.</p>
         <div v-if="age === 'ask' && s.step === 1" class="field" :data-bad="err('age') ? '' : undefined">
@@ -389,10 +397,11 @@ function restart() {
           </fieldset>
           <div v-else class="field" :data-bad="err(f.code) ? '' : undefined">
             <label :for="'f-' + f.code">{{ f.title }}</label>
-            <input v-if="fieldKind(f) === 'birth'" :id="'f-' + f.code" v-model="s.fields[f.code]" type="date" class="short" min="1900-01-01" :max="today" autocomplete="bday" required :aria-invalid="!!err(f.code)" :aria-describedby="'h-' + f.code + ' e-' + f.code">
+            <BirthInput v-if="fieldKind(f) === 'birth'" :id="'f-' + f.code" v-model="s.fields[f.code]" class="short" required :aria-invalid="!!err(f.code)" :aria-describedby="'h-' + f.code + ' e-' + f.code" @refused="birthRefused = $event" @focus="birthLeft = false" @blur="birthLeft = true" />
             <input v-else-if="fieldKind(f) === 'number'" :id="'f-' + f.code" v-model="s.fields[f.code]" class="short" :inputmode="f.integer ? 'numeric' : 'decimal'" autocomplete="off" :required="!f.optional" :aria-invalid="!!err(f.code)" :aria-describedby="(f.hint ? 'h-' + f.code + ' ' : '') + 'e-' + f.code">
             <input v-else :id="'f-' + f.code" v-model="s.fields[f.code]" type="text" :maxlength="textMax(f)" :autocomplete="f.code === 'FIO' ? 'name' : 'off'" :required="!f.optional" :aria-invalid="!!err(f.code)" :aria-describedby="(f.hint ? 'h-' + f.code + ' ' : '') + 'e-' + f.code">
-            <p v-if="fieldKind(f) === 'birth'" :id="'h-' + f.code" class="hint">{{ birthAge !== null ? `Полных лет: ${birthAge}.` : f.hint }}</p>
+            <!-- Ошибка даты встаёт на место подсказки: она появляется при уходе из поля, и кнопка под курсором не должна сдвинуться. -->
+            <p v-if="fieldKind(f) === 'birth'" v-show="!err(f.code)" :id="'h-' + f.code" class="hint">{{ birthAge === null ? f.hint : `Полных лет: ${birthAge}.` }}</p>
             <p v-else-if="f.hint" :id="'h-' + f.code" class="hint">{{ f.hint }}</p>
             <p :id="'e-' + f.code" class="err" role="alert">{{ err(f.code) }}</p>
           </div>

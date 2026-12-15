@@ -29,7 +29,7 @@ const BASE: Form = {
 
 const FIO = text('FIO', 'ФИО (или инициалы)', { maxLength: 150, personal: true })
 const SEX = choice('SEX', 'Пол', opts('Мужской', 'Женский'))
-const BIRTH: Field = { code: 'BIRTH', title: 'Дата рождения', kind: 'birth', personal: true, hint: 'Возраст посчитается по ней.' }
+const BIRTH: Field = { code: 'BIRTH', title: 'Дата рождения', kind: 'birth', personal: true, hint: 'Например, 15.03.1980. Точки поставятся сами.' }
 
 const STUD: Form = {
   code: 'STUD', title: 'Студенты',

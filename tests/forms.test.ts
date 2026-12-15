@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { columns, longTable } from '../src/lib/export.ts'
-import { ageMode, ageOn, cleanValues, fieldKind, formProblems, formScreens, forResearcher, forRespondent, showValue } from '../src/lib/fields.ts'
+import { ageMode, ageOn, cleanValues, dateRefusal, dateText, dateTyping, dateValue, fieldKind, formProblems, formScreens, forResearcher, forRespondent, showValue } from '../src/lib/fields.ts'
 import { formOf, forms } from '../src/lib/forms.ts'
 import { repo } from '../src/lib/repo.ts'
 import type { Battery, FieldValues, ResponseRow } from '../src/lib/types.ts'
@@ -58,6 +58,42 @@ test('анкеты: возраст по дате рождения', () => {
   assert.equal(ageOn('2004-02-29', new Date(2026, 1, 28)), 21)
   assert.equal(ageOn('2004-02-29', new Date(2026, 2, 1)), 22)
   for (const bad of ['2001-02-30', '2027-01-01', '1899-12-31', '15.12.2005', 20]) assert.equal(ageOn(bad, day), null, String(bad))
+})
+
+test('анкеты: дата рождения с клавиатуры', () => {
+  // Точки ставятся сами, вставленная и автозаполненная дата тоже понимается.
+  const type = (keys: string) => [...keys].reduce((t, c) => dateTyping(t + c), '')
+  for (const [keys, out] of [['15031980', '15.03.1980'], ['5.3.1980', '05.03.1980'], ['15.03.1980', '15.03.1980'], ['1503', '15.03.'], ['150319801', '15.03.1980'], ['абв', '']] as const) assert.equal(type(keys), out, keys)
+  assert.equal(dateTyping('1980-03-15'), '15.03.1980')
+  assert.equal(dateTyping('113'), '11.03.')
+  assert.equal(dateValue('15.03.1980'), '1980-03-15')
+  assert.equal(dateValue(' 5/3/1980 '), '1980-03-05')
+  assert.equal(dateText('1980-03-05'), '05.03.1980')
+  // Недописанная дата остаётся видна, а проверка объясняет, что не так.
+  assert.equal(dateText(dateValue('15.03.80')), '15.03.80')
+  const birth = STUD.find(x => x.code === 'BIRTH')!
+  assert.match(formProblems([birth], { BIRTH: dateValue('15.03.80') }, day).BIRTH!, /Допишите дату/)
+  assert.match(formProblems([birth], { BIRTH: dateValue('31.02.1980') }, day).BIRTH!, /такой даты нет/)
+  assert.match(formProblems([birth], { BIRTH: dateValue('10.12.2026') }, day).BIRTH!, /от 18/)
+  assert.deepEqual(formProblems([birth], { BIRTH: dateValue('15.03.1980') }, day), {})
+})
+
+test('анкеты: невозможная дата не набирается', () => {
+  // Как поле: цифра, с которой дата невозможна, не принимается.
+  const type = (keys: string) => [...keys].reduce((t, c) => { const n = dateTyping(t + c); return dateRefusal(n, true, day) ? t : n }, '')
+  assert.equal(type('36675678'), '3')
+  assert.equal(type('41980'), '04.10.')
+  assert.equal(type('15031980'), '15.03.1980')
+  assert.match(dateRefusal('36', true, day)!, /^День/)
+  assert.match(dateRefusal('00', true, day)!, /^День/)
+  assert.match(dateRefusal('15.13', true, day)!, /^Месяц/)
+  for (const y of ['5', '18', '21', '203', '2027']) assert.match(dateRefusal('15.03.' + y, true, day)!, /^Год/, y)
+  for (const y of ['1', '2', '19', '20', '202', '1900', '2026']) assert.equal(dateRefusal('15.03.' + y, true, day), null, y)
+  // Правка в середине: неполный год допустим, невозможный целый – нет.
+  assert.equal(dateRefusal('15.03.180', false, day), null)
+  assert.match(dateRefusal('15.03.1780', false, day)!, /^Год/)
+  assert.match(dateRefusal('155.03.1980', false, day)!, /лишние/)
+  assert.match(dateRefusal('1а.03.1980', false, day)!, /цифрами/)
 })
 
 test('анкеты: проверка ответов', () => {

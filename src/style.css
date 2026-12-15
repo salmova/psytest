@@ -103,6 +103,8 @@ button.drop:hover{color:var(--red)}
 .said .mark{display:inline-block;min-width:1.6em;margin-left:8px;padding:0 6px;border-radius:4px;background:var(--field);text-align:center;font-weight:600}
 .opts{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px}
 .opts.wrap{display:flex;flex-wrap:wrap;margin-top:8px}
+/* Варианты анкеты с длинными подписями – в две колонки, на телефоне в одну. */
+.opts.cols{grid-template-columns:repeat(2,minmax(0,1fr))}
 .opt{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;font-size:15px;line-height:1.25;cursor:pointer}
 .opt:hover{border-color:var(--main)}
 .opt:has(:checked){background:var(--pick);border-color:var(--pickline);box-shadow:inset 0 0 0 1px var(--pickline)}
@@ -279,7 +281,7 @@ dialog.ask{width:min(460px,calc(100vw - 24px));padding:0;border-radius:16px;box-
 @media(max-width:860px){.scale{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){
   .resp{margin:0;border-width:0 0 1px;border-radius:0;box-shadow:none}
-  .opts{grid-template-columns:minmax(0,1fr)}
+  .opts,.opts.cols{grid-template-columns:minmax(0,1fr)}
   .opts[style*="--n: 2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
   .admin h1{font-size:28px}
   /* Вкладки в одну строку: короткие названия и меньше промежутки. Если не влезут, строка прокручивается. */

@@ -9,7 +9,7 @@ import type { Answers, Battery, Entry, Field, FieldOption, Item, Scores, Test } 
 import CopyText from './CopyText.vue'
 
 // battery не меняется, пока экран открыт: для другого опроса App создаёт компонент заново.
-const { battery, closed, preview } = defineProps<{ battery: Battery; closed?: boolean; preview?: boolean }>()
+const { battery, closed, preview } = defineProps<{ battery: Battery; closed?: boolean; preview?: 'test' | 'survey' }>()
 const DRAFT = 'psytest.draft.' + battery.version
 // Список всегда на отдельной странице: на нём два шага, запись и оценка.
 const pages = battery.tests.flatMap((test, part) => {
@@ -39,7 +39,7 @@ const age = ageMode(battery.fields)
 const personal = asked.some(f => f.personal)
 const birthField = asked.find(f => fieldKind(f) === 'birth')
 const today = new Date().toISOString().slice(0, 10)
-/** Короткие варианты – в строку, длинные – столбиком. */
+/** Короткие варианты – в строку, длинные – в две колонки (на телефоне в одну). */
 const inline = (f: Field) => (f.options ?? []).length <= 6 && (f.options ?? []).every(o => o.label.length <= 14)
 /** Подзаголовок группы показываем у первого вопроса группы. */
 const groupStarts = (k: number) => !!asked[k]!.group && asked[k]!.group !== asked[k - 1]?.group
@@ -50,10 +50,11 @@ const choices = allItems.filter(i => kindOf(i) === 'choice').length
 const [lo, hi] = [Math.round(choices * 0.09 + extra), Math.ceil(choices * 0.136 + extra * 1.3)]
 const duration = hi <= 5 ? 'до 5 минут' : `${lo}–${hi} минут`
 
-// step: 0 = согласие, 1 = анкета, 2… = страницы тестов
+// step: 0 = согласие, 1 = анкета, 2… = страницы тестов. Предпросмотр теста начинается сразу с теста.
+const first = preview === 'test' ? 2 : 0
 const blank = () => ({
   // fields – как введено в форму (числа пока строками); для отправки их собирает cleanValues.
-  step: 0, consent: false, code: '', age: '', fields: {} as Record<string, unknown>,
+  step: first, consent: false, code: '', age: '', fields: {} as Record<string, unknown>,
   answers: Object.fromEntries(battery.tests.map(t => [t.code, {}])) as Answers,
   /** Шаг списка: оценка открыта или нет, и когда человек начал писать (для таймера) */
   lists: {} as Record<string, { rating: boolean; started: number }>,
@@ -253,13 +254,13 @@ function restart() {
   scores.value = undefined
   blocked.value = closed
   Object.assign(s, blank())
-  go(0)
+  go(first)
 }
 </script>
 
 <template>
   <main ref="root" class="resp">
-    <p v-if="preview" class="note">Предпросмотр: ответы не сохраняются. <a href="#admin">Вернуться к тестам</a></p>
+    <p v-if="preview" class="note">Предпросмотр: ответы не сохраняются. <a href="#admin">{{ preview === 'test' ? 'Вернуться к тестам' : 'Вернуться к опросам' }}</a></p>
     <section v-if="blocked">
       <h1 tabindex="-1">Опрос завершён</h1>
       <p>Новые ответы больше не принимаются. Спасибо за интерес к исследованию.</p>
@@ -329,7 +330,7 @@ function restart() {
           <fieldset v-if="fieldKind(f) === 'choice' || fieldKind(f) === 'multi'" class="field" :data-bad="err(f.code) ? '' : undefined" :aria-describedby="(f.hint ? 'h-' + f.code + ' ' : '') + 'e-' + f.code">
             <legend>{{ f.title }}</legend>
             <p v-if="f.hint" :id="'h-' + f.code" class="hint">{{ f.hint }}</p>
-            <div class="opts" :class="{ wrap: inline(f) }" :style="inline(f) ? undefined : { '--n': 1 }">
+            <div class="opts" :class="inline(f) ? 'wrap' : 'cols'">
               <label v-for="o in f.options" :key="o.value" class="opt">
                 <input v-if="fieldKind(f) === 'choice'" v-model="s.fields[f.code]" type="radio" :name="'f-' + f.code" :value="o.value" required>
                 <input v-else type="checkbox" :name="'f-' + f.code" :checked="isPicked(f, o)" @change="toggle(f, o, ($event.target as HTMLInputElement).checked)">
@@ -418,7 +419,7 @@ function restart() {
 
       <p v-if="failed" class="err" role="alert">Не удалось отправить ответы. Они сохранены в браузере, попробуйте ещё раз.</p>
       <div class="actions">
-        <button v-if="s.step > 0" type="button" class="ghost" @click="back">Назад</button>
+        <button v-if="s.step > first || listOnPage?.state.rating" type="button" class="ghost" @click="back">Назад</button>
         <button type="submit" :disabled="sending">{{ s.step === 0 ? (asked.length || age === 'ask' ? 'Перейти к анкете' : 'Далее') : last && !rateNext ? 'Отправить ответы' : 'Далее' }}</button>
       </div>
       <p v-if="page && !last && (preview || !cloud)" class="skip"><button type="button" class="link" @click="fillRandom">Заполнить остальное случайно и перейти в конец (только для проверки)</button></p>

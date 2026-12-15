@@ -91,7 +91,7 @@ async function submit() {
       <ol><li v-for="c in s.tests" :key="c">{{ name(s, c) }}</li></ol>
       <p class="state"><span>{{ s.open ? 'Набор идёт' : 'Набор остановлен' }}</span><span>Прохождений: {{ s.n }}</span></p>
       <div class="actions">
-        <a class="button" :href="'#t/' + s.id" :aria-label="'Открыть как испытуемый: ' + s.title">Открыть как испытуемый</a>
+        <a class="button" :href="'#try/' + s.id" :aria-label="'Предпросмотр опроса ' + s.title + ': ответы не сохраняются'">Предпросмотр</a>
         <button type="button" class="ghost" :aria-label="'Ответы: ' + s.title" @click="emit('results', s.id)">Ответы</button>
         <button type="button" class="ghost" :aria-label="'Изменить опрос ' + s.title" @click="start(s)">Изменить</button>
         <button type="button" class="ghost" :aria-label="(s.open ? 'Остановить набор: ' : 'Возобновить набор: ') + s.title" @click="run(repo.setOpen(s.id, !s.open), s.open ? `Набор в «${s.title}» остановлен. Кто уже начал, сможет закончить.` : `Набор в «${s.title}» возобновлён.`)">{{ s.open ? 'Остановить набор' : 'Возобновить набор' }}</button>

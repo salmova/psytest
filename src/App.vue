@@ -2,15 +2,15 @@
 import { onMounted, onUnmounted, shallowRef } from 'vue'
 import Gate from './components/Gate.vue'
 import Respondent from './components/Respondent.vue'
-import { fields } from './lib/battery'
 import { cloud, repo } from './lib/store'
 import type { Battery } from './lib/types'
 
 /** Опрос, который открывает кнопка «Респондент» в демо. */
 const DEMO = 'k7m4qx'
 
-// #admin – кабинет, #t/код – ссылка опроса, #preview/код – предпросмотр теста. У каждого опроса своя ссылка, общей нет.
-type View = { admin: true } | { key: string; battery?: Battery; closed?: boolean; preview?: boolean; offline?: boolean; noLink?: boolean }
+// #admin – кабинет, #t/код – ссылка опроса, #preview/код – предпросмотр теста, #try/код – предпросмотр опроса.
+// У каждого опроса своя ссылка, общей нет.
+type View = { admin: true } | { key: string; battery?: Battery; closed?: boolean; preview?: 'test' | 'survey'; offline?: boolean; noLink?: boolean }
 const view = shallowRef<View>()
 
 async function sync() {
@@ -19,7 +19,12 @@ async function sync() {
   else if (kind === 'preview') {
     // В рабочей версии тесты видит только вошедший исследователь.
     const test = await repo.config().then(c => c.tests.find(t => t.code === id), () => undefined)
-    view.value = { key: location.hash, preview: true, battery: test && { version: '', fields, tests: [test] } }
+    // Только сам тест: анкета и согласие относятся к опросу, их показывает предпросмотр опроса.
+    view.value = { key: location.hash, preview: 'test', battery: test && { version: '', fields: [], tests: [test] } }
+  } else if (kind === 'try' && id) {
+    // Опрос глазами испытуемого: согласие, анкета и тесты. Ответы не сохраняются, остановка набора не мешает.
+    const survey = await repo.survey(id).catch(() => undefined)
+    view.value = { key: location.hash, preview: 'survey', battery: survey?.battery }
   } else if (kind !== 't' || !id) view.value = { key: '', noLink: true }
   else {
     try {

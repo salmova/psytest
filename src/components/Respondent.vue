@@ -4,7 +4,7 @@ import { isValidCode, newCode, normalizeCode } from '../lib/participant'
 import { cloud, repo } from '../lib/store'
 import { answerProblem, entriesOf, kindOf, maxLength, optionsOf, scoreAll } from '../lib/scoring'
 import { scaleName } from '../lib/export'
-import { AGE_MAX, AGE_MIN, ageMode, ageOn, cleanValues, fieldKind, formProblems, forRespondent, noteKey, picked, textMax } from '../lib/fields'
+import { AGE_MAX, AGE_MIN, ageMode, ageOn, cleanValues, fieldKind, formProblems, formScreens, forRespondent, noteKey, picked, textMax } from '../lib/fields'
 import type { Answers, Battery, Entry, Field, FieldOption, Item, Scores, Test } from '../lib/types'
 import { optionLayout } from '../lib/layout'
 import CopyText from './CopyText.vue'
@@ -39,11 +39,14 @@ const age = ageMode(battery.fields)
 /** В анкете есть ФИО или дата рождения: согласие говорит об этом прямо. */
 const personal = asked.some(f => f.personal)
 const birthField = asked.find(f => fieldKind(f) === 'birth')
+/** Сколько вопросов в анкете вместе с возрастом; 0 – анкеты нет. */
+const survey = asked.length + (age === 'ask' ? 1 : 0)
+const many = battery.tests.length > 1
 const today = new Date().toISOString().slice(0, 10)
 /** Короткие варианты – в строку, длинные – в две колонки (на телефоне в одну). */
 const inline = (f: Field) => (f.options ?? []).length <= 6 && (f.options ?? []).every(o => o.label.length <= 14)
-/** Подзаголовок группы показываем у первого вопроса группы. */
-const groupStarts = (k: number) => !!asked[k]!.group && asked[k]!.group !== asked[k - 1]?.group
+/** Экраны анкеты: по одному на раздел. На последнем спрашивается код участника, без анкеты – только он. */
+const screens = formScreens(battery.fields)
 // 5–8 секунд на вопрос с вариантами, полминуты на фразу, у списка – его таймер или 10 минут.
 // На вопрос анкеты – около 10 секунд.
 const extra = allItems.reduce((m, i) => m + (kindOf(i) === 'list' ? i.list!.minutes ?? 10 : kindOf(i) === 'text' ? 0.5 : 0), 0) + asked.length / 6
@@ -51,8 +54,9 @@ const choices = allItems.filter(i => kindOf(i) === 'choice').length
 const [lo, hi] = [Math.round(choices * 0.09 + extra), Math.ceil(choices * 0.136 + extra * 1.3)]
 const duration = hi <= 5 ? 'до 5 минут' : `${lo}–${hi} минут`
 
-// step: 0 = согласие, 1 = анкета, 2… = страницы тестов. Предпросмотр теста начинается сразу с теста.
-const first = preview === 'test' ? 2 : 0
+// step: 0 = согласие, 1… = экраны анкеты, с testsAt = страницы тестов. Предпросмотр теста начинается сразу с теста.
+const testsAt = 1 + screens.length
+const first = preview === 'test' ? testsAt : 0
 const blank = () => ({
   // fields – как введено в форму (числа пока строками); для отправки их собирает cleanValues.
   step: first, consent: false, code: '', age: '', fields: {} as Record<string, unknown>,
@@ -99,9 +103,14 @@ const laid = (options: { label: string }[]) => {
   return { class: { top }, style: { '--n': n } }
 }
 
-const page = computed(() => pages[s.step - 2])
+const page = computed(() => pages[s.step - testsAt])
+/** Вопросы открытого экрана анкеты. */
+const screen = computed(() => (s.step > 0 ? screens[s.step - 1] : undefined))
+const lastScreen = computed(() => s.step === screens.length)
+/** Подзаголовок группы показываем у первого вопроса группы. */
+const groupStarts = (k: number) => !!screen.value![k]!.group && screen.value![k]!.group !== screen.value![k - 1]?.group
 const answered = computed(() => battery.tests.reduce((n, t) => n + t.items.filter(i => !answerProblem(t, i, s.answers[t.code]![i.n])).length, 0))
-const last = computed(() => s.step === pages.length + 1)
+const last = computed(() => s.step === testsAt + pages.length - 1)
 
 const key = (t: Test, i: Item) => `${t.code}.${i.n}`
 /** Записи списка; массив заводит prepare() при входе на страницу. */
@@ -165,10 +174,10 @@ function tidy(t: Test, i: Item) {
 const errors = computed(() => {
   const e: Record<string, string> = {}
   if (s.step === 0 && !s.consent) e.consent = 'Отметьте согласие, чтобы перейти к анкете.'
-  if (s.step === 1) {
-    if (s.code && !isValidCode(normalizeCode(s.code))) e.code = 'В коде ошибка. Проверьте его или оставьте поле пустым.'
-    if (age === 'ask' && (!/^\d{1,3}$/.test(s.age.trim()) || +s.age < AGE_MIN || +s.age > AGE_MAX)) e.age = `Укажите возраст числом от ${AGE_MIN} до ${AGE_MAX}.`
-    Object.assign(e, formProblems(asked, cleanValues(asked, s.fields)))
+  if (screen.value) {
+    if (lastScreen.value && s.code && !isValidCode(normalizeCode(s.code))) e.code = 'В коде ошибка. Проверьте его или оставьте поле пустым.'
+    if (s.step === 1 && age === 'ask' && (!/^\d{1,3}$/.test(s.age.trim()) || +s.age < AGE_MIN || +s.age > AGE_MAX)) e.age = `Укажите возраст числом от ${AGE_MIN} до ${AGE_MAX}.`
+    Object.assign(e, formProblems(screen.value, cleanValues(screen.value, s.fields)))
   }
   if (page.value) for (const i of page.value.items) {
     const t = page.value.test, a = s.answers[t.code]![i.n], kind = kindOf(i)
@@ -267,7 +276,7 @@ function fillRandom() {
       a[i.n] = Array.from({ length: n }, (_, k) => ({ text: `Пример ответа ${k + 1}`, ...(i.list!.rate && { rate: pick(i.list!.rate.options).value }) }))
     }
   }
-  go(pages.length + 1)
+  go(testsAt + pages.length - 1)
 }
 function back() {
   const l = listOnPage.value
@@ -327,7 +336,7 @@ function restart() {
 
       <template v-if="s.step === 0">
         <h1 tabindex="-1">Психологическое исследование</h1>
-        <p class="lead">{{ asked.length ? 'Анкета и ' : '' }}{{ battery.tests.length > 1 ? `${asked.length ? 'опросники' : 'Опросники'}, их ${battery.tests.length}.` : asked.length ? 'опросник.' : 'Опросник.' }} Всего вопросов: {{ total + asked.length }}, обычно это занимает {{ duration }}.</p>
+        <p class="lead">{{ asked.length ? 'Анкета и ' : '' }}{{ battery.tests.length > 1 ? `${asked.length ? 'опросники' : 'Опросники'}, их ${battery.tests.length}.` : asked.length ? 'опросник.' : 'Опросник.' }} Всего вопросов: {{ total + survey }}, обычно это занимает {{ duration }}.</p>
         <ul class="facts">
           <li v-for="w in warnings" :key="w">{{ w }}</li>
           <li v-if="open && !personal">В ответах своими словами не указывайте имя, фамилию и другие сведения, по которым вас можно узнать.</li>
@@ -347,15 +356,17 @@ function restart() {
         </div>
       </template>
 
-      <template v-else-if="s.step === 1">
-        <h1 tabindex="-1">{{ asked.length || age === 'ask' ? 'О вас' : 'Код участника' }}</h1>
-        <div v-if="age === 'ask'" class="field" :data-bad="err('age') ? '' : undefined">
+      <template v-else-if="screen">
+        <!-- Разделы анкеты легко принять за начало теста, поэтому граница названа прямо. -->
+        <p v-if="screens.length > 1" class="part">Анкета, экран {{ s.step }} из {{ screens.length }}</p>
+        <h1 tabindex="-1">{{ screen[0]?.section ?? (survey ? 'Анкета' : 'Код участника') }}</h1>
+        <p v-if="survey && s.step === 1" class="lead">Сначала вопросы о вас, их {{ survey }}. {{ many ? 'Тесты начнутся' : 'Тест начнётся' }} после анкеты.</p>
+        <div v-if="age === 'ask' && s.step === 1" class="field" :data-bad="err('age') ? '' : undefined">
           <label for="age">Возраст, полных лет</label>
           <input id="age" v-model="s.age" class="short" inputmode="numeric" autocomplete="off" required :aria-invalid="!!err('age')" aria-describedby="e-age">
           <p id="e-age" class="err" role="alert">{{ err('age') }}</p>
         </div>
-        <template v-for="(f, k) in asked" :key="f.code">
-          <h2 v-if="f.section" class="section">{{ f.section }}</h2>
+        <template v-for="(f, k) in screen" :key="f.code">
           <p v-if="groupStarts(k)" class="group">{{ f.group }}</p>
           <fieldset v-if="fieldKind(f) === 'choice' || fieldKind(f) === 'multi'" class="field" :data-bad="err(f.code) ? '' : undefined" :aria-describedby="(f.hint ? 'h-' + f.code + ' ' : '') + 'e-' + f.code">
             <legend>{{ f.title }}</legend>
@@ -386,7 +397,7 @@ function restart() {
             <p :id="'e-' + f.code" class="err" role="alert">{{ err(f.code) }}</p>
           </div>
         </template>
-        <div class="field" :data-bad="err('code') ? '' : undefined">
+        <div v-if="lastScreen" class="field" :data-bad="err('code') ? '' : undefined">
           <label for="code">Код участника, если вы уже проходили наши опросы</label>
           <input id="code" v-model="s.code" class="short" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" :aria-invalid="!!err('code')" aria-describedby="h-code e-code">
           <p id="h-code" class="hint">В первый раз оставьте поле пустым: код появится в конце.</p>
@@ -450,7 +461,7 @@ function restart() {
       <p v-if="failed" class="err" role="alert">Не удалось отправить ответы. Они сохранены в браузере, попробуйте ещё раз.</p>
       <div class="actions">
         <button v-if="s.step > first || listOnPage?.state.rating" type="button" class="ghost" @click="back">Назад</button>
-        <button type="submit" :disabled="sending">{{ s.step === 0 ? (asked.length || age === 'ask' ? 'Перейти к анкете' : 'Далее') : last && !rateNext ? 'Отправить ответы' : 'Далее' }}</button>
+        <button type="submit" :disabled="sending">{{ s.step === 0 ? (survey ? 'Перейти к анкете' : 'Далее') : screen && lastScreen ? (many ? 'Перейти к тестам' : 'Перейти к тесту') : last && !rateNext ? 'Отправить ответы' : 'Далее' }}</button>
       </div>
       <p v-if="page && !last && (preview || !cloud)" class="skip"><button type="button" class="link" @click="fillRandom">Заполнить остальное случайно и перейти в конец (только для проверки)</button></p>
     </form>

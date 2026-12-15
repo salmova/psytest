@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { columns, longTable } from '../src/lib/export.ts'
-import { ageMode, ageOn, cleanValues, fieldKind, formProblems, forResearcher, forRespondent, showValue } from '../src/lib/fields.ts'
+import { ageMode, ageOn, cleanValues, fieldKind, formProblems, formScreens, forResearcher, forRespondent, showValue } from '../src/lib/fields.ts'
 import { formOf, forms } from '../src/lib/forms.ts'
 import { repo } from '../src/lib/repo.ts'
 import type { Battery, FieldValues, ResponseRow } from '../src/lib/types.ts'
@@ -40,6 +40,16 @@ test('анкеты: шаблоны без ошибок', () => {
   assert.equal(forResearcher(STUD).length, 0)
   assert.deepEqual(forResearcher(PAC).map(x => x.code), ['DX', 'COMORB', 'ONSET', 'DUR', 'HOSP', 'DAY', 'HERED', 'RX_AD', 'RX_ANX', 'RX_AP', 'RX_OTH'])
   assert.deepEqual([ageMode(formOf('NONE').fields), ageMode(STUD), ageMode(formOf('BASE').fields)], ['none', 'birth', 'ask'])
+})
+
+test('анкеты: раздел – отдельный экран', () => {
+  const titles = (code: string) => formScreens(formOf(code).fields).map(x => x[0]?.section)
+  assert.deepEqual(titles('STUD'), ['Общие и образовательные сведения', 'Микросоциальная среда и адаптация', 'Здоровье и образ жизни'])
+  assert.deepEqual(titles('PAC'), ['Социально-демографические сведения', 'Семья и близкое окружение', 'Субъективный анамнез'])
+  // Ни один вопрос не теряется, порядок прежний. Без разделов и без анкеты экран один.
+  for (const f of forms) assert.deepEqual(formScreens(f.fields).flat(), forRespondent(f.fields))
+  assert.equal(formScreens(formOf('BASE').fields).length, 1)
+  assert.deepEqual(formScreens([]), [[]])
 })
 
 test('анкеты: возраст по дате рождения', () => {

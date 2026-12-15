@@ -5,6 +5,16 @@ import type { Field, FieldValue, FieldValues } from './types.ts'
 export const fieldKind = (f: Field) => f.kind ?? 'choice'
 export const forRespondent = (fields: Field[]) => fields.filter(f => f.by !== 'researcher')
 export const forResearcher = (fields: Field[]) => fields.filter(f => f.by === 'researcher')
+
+/** Экраны анкеты испытуемого: каждый раздел – отдельный экран. Без разделов, как и без анкеты, экран один. */
+export function formScreens(fields: Field[]): Field[][] {
+  const screens: Field[][] = [[]]
+  for (const f of forRespondent(fields)) {
+    if (f.section && screens.at(-1)!.length) screens.push([])
+    screens.at(-1)!.push(f)
+  }
+  return screens
+}
 /** Ключ уточнения к варианту: «TBI.1» */
 export const noteKey = (code: string, value: number) => `${code}.${value}`
 /** Предел длины текста и уточнения, символов */

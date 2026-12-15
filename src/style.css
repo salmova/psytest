@@ -82,9 +82,7 @@ button.drop:hover{color:var(--red)}
 .q.list .rate{padding:14px 0;border-top:1px solid var(--line)}
 .q.list .rate legend{float:left;width:100%;margin-bottom:10px;font-weight:400}
 .q.list .rate legend+*{clear:both}
-/* Анкета: разделы, подзаголовки групп и уточнение к варианту. */
-.resp h2.section{margin:36px 0 18px;padding-top:24px;border-top:1px solid var(--line);font-size:21px}
-.resp h1+h2.section{margin-top:8px;padding-top:0;border-top:0}
+/* Анкета: подзаголовки групп и уточнение к варианту. */
 .group{margin:0 0 12px;font-weight:600;color:var(--soft)}
 .field.note{margin:14px 0 0}
 .surveys .form-name{margin:4px 0;color:var(--soft)}

@@ -6,6 +6,7 @@ import { answerProblem, entriesOf, kindOf, maxLength, optionsOf, scoreAll } from
 import { scaleName } from '../lib/export'
 import { AGE_MAX, AGE_MIN, ageMode, ageOn, cleanValues, fieldKind, formProblems, forRespondent, noteKey, picked, textMax } from '../lib/fields'
 import type { Answers, Battery, Entry, Field, FieldOption, Item, Scores, Test } from '../lib/types'
+import { optionLayout } from '../lib/layout'
 import CopyText from './CopyText.vue'
 
 // battery не меняется, пока экран открыт: для другого опроса App создаёт компонент заново.
@@ -70,6 +71,20 @@ const sending = ref(false)
 const failed = ref(false)
 const tried = ref(false)
 const root = ref<HTMLElement>()
+/** Ширина карточки без полей: от неё зависит, сколько вариантов ответа встаёт в строку. */
+const width = ref(682)
+const resized = new ResizeObserver(e => { width.value = e[0]!.contentRect.width })
+onMounted(() => {
+  // Первый замер сразу: иначе на телефоне мелькнула бы раскладка для широкого экрана.
+  const el = root.value!, css = getComputedStyle(el)
+  width.value = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+  resized.observe(el)
+})
+onUnmounted(() => resized.disconnect())
+const laid = (options: { label: string }[]) => {
+  const { n, top } = optionLayout(options.map(o => o.label), width.value)
+  return { class: { top }, style: { '--n': n } }
+}
 
 const page = computed(() => pages[s.step - 2])
 const answered = computed(() => battery.tests.reduce((n, t) => n + t.items.filter(i => !answerProblem(t, i, s.answers[t.code]![i.n])).length, 0))
@@ -174,6 +189,8 @@ onMounted(() => {
   }, 1000)
 })
 onUnmounted(() => clearInterval(timer))
+// Предпросмотр теста открывается сразу на тесте, без go().
+prepare()
 
 async function go(step: number) {
   s.step = step
@@ -372,7 +389,7 @@ function restart() {
         <template v-for="i in page.items" :key="page.test.code + i.n">
           <fieldset v-if="kindOf(i) === 'choice'" class="q" :data-bad="err('q' + i.n) ? '' : undefined" :aria-describedby="'e-q' + i.n">
             <legend><span class="num">{{ i.n }}.</span> {{ i.text }}</legend>
-            <div class="opts" :style="{ '--n': optionsOf(page.test, i).length > 5 ? 1 : optionsOf(page.test, i).length }">
+            <div class="opts" v-bind="laid(optionsOf(page.test, i))">
               <label v-for="o in optionsOf(page.test, i)" :key="o.value" class="opt">
                 <input v-model="s.answers[page.test.code]![i.n]" type="radio" :name="page.test.code + i.n" :value="o.value" required><span>{{ o.label }}</span>
               </label>
@@ -406,7 +423,7 @@ function restart() {
             <p class="ask">{{ i.list!.rate!.prompt }}</p>
             <fieldset v-for="(e, k) in entries(page.test, i)" :key="k" class="rate" :data-bad="err('q' + i.n) && !e.rate ? '' : undefined" :aria-describedby="err('q' + i.n) && !e.rate ? 'e-q' + i.n : undefined">
               <legend><span class="num">{{ k + 1 }}.</span> {{ e.text }}</legend>
-              <div class="opts" :style="{ '--n': i.list!.rate!.options.length > 4 ? 1 : i.list!.rate!.options.length }">
+              <div class="opts" v-bind="laid(i.list!.rate!.options)">
                 <label v-for="o in i.list!.rate!.options" :key="o.value" class="opt">
                   <input v-model="e.rate" type="radio" :name="`r-${page.test.code}-${i.n}-${k}`" :value="o.value" required><span>{{ o.label }}</span>
                 </label>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { isValidCode, newCode, normalizeCode } from '../lib/participant'
 import { cloud, repo } from '../lib/store'
 import { answerProblem, entriesOf, kindOf, maxLength, optionsOf, scoreAll } from '../lib/scoring'
@@ -81,8 +81,21 @@ onMounted(() => {
   resized.observe(el)
 })
 onUnmounted(() => resized.disconnect())
+/** Ширина слов в шрифте вариантов ответа (style.css, .opt). Пока шрифт не загрузился, замеры неточны, потом они повторяются. */
+const pen = document.createElement('canvas').getContext('2d')!
+const widths = shallowRef(new Map<string, number>())
+const face = () => `15px ${getComputedStyle(document.body).fontFamily}`
+onMounted(() => document.fonts.load(face(), 'Яz').then(() => { widths.value = new Map() }, () => { /* останется запасной шрифт, он и измерен */ }))
+const measure = (text: string) => {
+  const known = widths.value.get(text)
+  if (known !== undefined) return known
+  pen.font = face()
+  const w = pen.measureText(text).width
+  widths.value.set(text, w)
+  return w
+}
 const laid = (options: { label: string }[]) => {
-  const { n, top } = optionLayout(options.map(o => o.label), width.value)
+  const { n, top } = optionLayout(options.map(o => o.label), width.value, measure)
   return { class: { top }, style: { '--n': n } }
 }
 
@@ -287,10 +300,10 @@ function restart() {
       <h1 tabindex="-1">Проверка подсчёта</h1>
       <p>Испытуемый этого экрана не видит, вместо него будет благодарность и код участника.</p>
       <table v-for="t in battery.tests" :key="t.code">
-        <thead><tr><th scope="col">Шкала</th><th scope="col" class="num">Балл</th><th scope="col" class="num">Т-балл</th></tr></thead>
+        <thead><tr><th scope="col">Шкала</th><th scope="col" class="num">Балл</th><th v-if="t.scales.some(x => x.norm)" scope="col" class="num">Т-балл</th></tr></thead>
         <tbody>
-          <tr v-for="x in t.scales" :key="x.code"><th scope="row">{{ x.short }} {{ scaleName(x) }}</th><td class="num">{{ scores[t.code]!.raw[x.code]!.toLocaleString('ru') }}</td><td class="num">{{ scores[t.code]!.t[x.code]?.toLocaleString('ru') ?? '–' }}</td></tr>
-          <tr v-for="x in t.indices" :key="x.code"><th scope="row">{{ x.title }}</th><td class="num">{{ scores[t.code]!.indices[x.code]?.toLocaleString('ru') ?? '–' }}</td><td class="num">–</td></tr>
+          <tr v-for="x in t.scales" :key="x.code"><th scope="row">{{ x.short }} {{ scaleName(x) }}</th><td class="num">{{ scores[t.code]!.raw[x.code]!.toLocaleString('ru') }}</td><td v-if="t.scales.some(y => y.norm)" class="num">{{ scores[t.code]!.t[x.code]?.toLocaleString('ru') ?? '–' }}</td></tr>
+          <tr v-for="x in t.indices" :key="x.code"><th scope="row">{{ x.title }}</th><td class="num">{{ scores[t.code]!.indices[x.code]?.toLocaleString('ru') ?? '–' }}</td><td v-if="t.scales.some(y => y.norm)" class="num">–</td></tr>
         </tbody>
       </table>
       <button type="button" class="ghost" @click="restart">Пройти ещё раз</button>

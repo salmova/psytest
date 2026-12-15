@@ -154,6 +154,8 @@ button.out{display:inline-flex;align-items:center;gap:6px}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 th{font-weight:600}
+/* Названия шкал бывают длинными: переносим, чтобы таблица не вылезала за карточку. */
+.finish tbody th,dialog tbody th{white-space:normal;overflow-wrap:break-word}
 td.num,th.num{text-align:right}
 thead th{color:var(--soft);font-size:14px;vertical-align:bottom}
 thead th:has(>button){padding:0}
